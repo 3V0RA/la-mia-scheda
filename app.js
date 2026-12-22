@@ -54,11 +54,11 @@ function seek() { // apre la prossima seduta da fare
 
 /* ---------- viste ---------- */
 function render() {
-  const inner = { login, scheda, storico, atleti, atleta, editor, importa }[S.view] || scheda;
+  const inner = { login, scheda, storico, atleti, atleta, editor, importa, foglio }[S.view] || scheda;
   app.innerHTML = (db.demo ? `<div class="demo"><div class="wrap wide row sp"><span>Demo con dati inventati, salvati solo in questo browser</span><span class="row"><button data-a="role" data-v="athlete" aria-pressed="${S.role === 'athlete'}">Allievo</button><button data-a="role" data-v="trainer" aria-pressed="${S.role === 'trainer'}">Trainer</button></span></div></div>` : '') + inner();
   document.title = NAME; bar(); if (S.view === 'storico' || S.view === 'atleta') drawChart();
 }
-const go = async v => { if (S.dirty && v !== 'editor') { if (!await ask('Ci sono modifiche non salvate alla scheda. Uscire senza salvare?', 'Esci senza salvare', true)) return; S.dirty = false; S.draft = null; } if (v !== 'atleta') S.inv = ''; S.view = v; render(); scrollTo(0, 0); };
+const go = async v => { if (S.dirty && v !== 'editor') { if (!await ask('Ci sono modifiche non salvate alla scheda. Uscire senza salvare?', 'Esci senza salvare', true)) return; S.dirty = false; S.draft = null; } S.view = v; render(); scrollTo(0, 0); };
 const nav = () => { const L = S.role === 'trainer' ? [['atleti', 'Allievi'], ['importa', 'Importa Excel']] : [['scheda', 'Scheda'], ['storico', 'Storico']];
   return `<nav class="nav" aria-label="Sezioni">${L.map(([v, t]) => `<button data-a="go" data-v="${v}" ${S.view === v || (v === 'atleti' && S.view === 'atleta') ? 'aria-current="page"' : ''}>${t}</button>`).join('')}${db.demo ? '' : '<button data-a="logout" style="margin-left:auto">Esci</button>'}</nav>`; };
 const top_ = (title, sub, extra = '') => `<header class="${S.role === 'trainer' ? 'top' : 'lite'}"><div class="wrap ${S.role === 'trainer' ? 'wide' : ''}">${nav()}<h1 style="margin-top:12px">${esc(title)}</h1><p style="padding-bottom:${extra ? 0 : 20}px">${sub}</p>${extra}</div></header>`;
@@ -170,22 +170,44 @@ function drawChart() {
 let rw; addEventListener('resize', () => { clearTimeout(rw); rw = setTimeout(drawChart, 120); });
 
 /* ---------- trainer ---------- */
+const canShare = !!navigator.share && matchMedia('(pointer:coarse)').matches;
 function atleti() {
   const rows = S.athletes.map(a => {
     const p = S.allP.filter(p => p.athlete_id === a.id).find(p => p.active), ss = S.allS.filter(s => s.athlete_id === a.id), last = ss.map(s => s.done_at || '').sort().at(-1);
     const n = p ? ss.filter(s => s.program_id === p.id).length : 0, tot = p ? p.weeks * p.data.days.length : 0;
-    return `<button data-a="open" data-v="${a.id}"><span><h3>${esc(a.name)}</h3><small>${p ? esc(p.title) : 'Nessuna scheda attiva'}${last ? ' · ultima seduta ' + date(last) : ''}${a.access ? '' : ' · senza link'}</small></span>${p ? `<span style="text-align:right"><small>${n} di ${tot} sedute</small><div class="bar"><i style="width:${Math.min(100, n / tot * 100)}%"></i></div></span>` : ''}</button>`;
+    return `<div class="ath"><button data-a="open" data-v="${a.id}"><span><h3>${esc(a.name)}</h3><small>${p ? esc(p.title) : 'Nessuna scheda attiva'}${last ? ' · ultima seduta ' + date(last) : ''}${a.revoked ? ' · accesso revocato' : ''}</small></span>${p ? `<span style="text-align:right"><small>${n} di ${tot} sedute</small><div class="bar"><i style="width:${Math.min(100, n / tot * 100)}%"></i></div></span>` : ''}</button>${a.code ? `<button data-a="link" data-v="${a.id}" aria-label="Invia il link a ${esc(a.name)}">${canShare ? 'Invia link' : 'Copia link'}</button>` : ''}</div>`;
   }).join('');
   return top_('Allievi', `${S.athletes.length} ${S.athletes.length === 1 ? 'allievo' : 'allievi'}`) + `<main class="wrap wide"><form id="fnew" class="row"><input id="inew" class="grow" placeholder="Nome del nuovo allievo" aria-label="Nome del nuovo allievo" required maxlength="80"><button class="pri">Aggiungi</button></form><div class="list" style="margin-top:14px">${rows || '<p>Aggiungi il primo allievo o importa un Excel.</p>'}</div>${db.demo ? '<p style="margin-top:24px"><button class="txt" data-a="restart">Ripristina i dati della demo</button></p>' : ''}</main>`;
 }
 function atleta() {
   const a = S.athletes.find(a => a.id === S.aid);
   const pr = S.programs.slice().reverse().map(p => `<div><span><h3>${esc(p.title)}</h3><small>${p.active ? 'Attiva · ' : ''}${p.data.days.length} giorni, ${p.weeks} settimane${p.type ? ' · ' + esc(p.type) : ''}</small></span><span class="row"><button data-a="edit" data-v="${p.id}">Modifica</button><button class="txt" data-a="dup" data-v="${p.id}">Duplica</button>${p.active ? '' : `<button class="txt" data-a="activate" data-v="${p.id}">Attiva</button>`}</span></div>`).join('');
-  return top_(a.name, a.access ? 'Link personale attivo' : 'Non ha ancora un link personale') + `<main class="wrap wide"><div class="stackv" style="gap:36px">
-  <section><div class="row sp"><h2>Schede</h2><span class="row"><button data-a="new">Nuova scheda</button><button data-a="go" data-v="importa">Importa Excel</button></span></div><div class="list">${pr || '<p>Nessuna scheda.</p>'}</div></section>
+  return top_(a.name, a.revoked ? 'Accesso revocato' : 'Accesso attivo') + `<main class="wrap wide"><div class="stackv" style="gap:36px">
+  <section><div class="row sp"><h2>Schede</h2><span class="row"><button data-a="new">Nuova nell'app</button><button data-a="go" data-v="importa">Importa Excel</button></span></div>
+  ${a.sheet && !S.relink ? `<div class="box row sp" style="margin:12px 0"><span class="grow"><b>Google Sheet collegato</b><br><a href="https://docs.google.com/spreadsheets/d/${esc(a.sheet)}/edit" target="_blank" rel="noopener">Apri e scrivi la scheda</a> <button class="txt" data-a="relink">Cambia</button></span><button class="pri" data-a="sync">Aggiorna da Google Sheets</button></div>`
+    : db.demo ? '' : `<form id="fsheet" class="box stackv" style="margin:12px 0"><label>Google Sheet di questo allievo<input id="isheet" required placeholder="Incolla il link del foglio" autocomplete="off"></label><div class="row"><button class="pri">Collega</button>${a.sheet ? '<button type="button" class="txt" data-a="relink">Annulla</button>' : ''}<small class="grow">Scrivi le schede lì, poi le porti nell'app con un tocco.</small></div></form>`}<div class="list">${pr || '<p>Nessuna scheda.</p>'}</div></section>
   <section><h2 style="margin-bottom:12px">Progressi</h2>${histBody()}</section>
-  <section class="box stackv"><h2>Accesso</h2>${S.inv ? `<p>Manda questo link solo a ${esc(a.name)}. Per sicurezza non verrà più mostrato: se serve ne crei un altro.</p><p class="plink">${esc(S.inv)}</p><div class="row"><button class="pri" data-a="copyinv">Copia link</button></div>` : a.access ? '<p>Se il link è stato perso o condiviso, creane uno nuovo: il precedente smette di funzionare. Schede e storico restano.</p><div class="row"><button data-a="invite">Nuovo link</button><button class="txt del" data-a="revoke">Revoca accesso</button></div>' : '<p>Crea il link con cui l\'allievo entra, senza email né password.</p><div><button class="pri" data-a="invite">Crea link</button></div>'}</section>
+  <section class="box stackv"><h2>Accesso</h2>${a.code ? `<p>Questo link apre direttamente la sua scheda, senza codici né password. Mandalo solo a ${esc(a.name)}.</p><p class="plink">${esc(invUrl(a.code))}</p><div class="row">${canShare ? '<button class="pri" data-a="link">Invia link</button><button data-a="link" data-how="copy">Copia</button>' : '<button class="pri" data-a="link">Copia link</button>'}<button class="txt" data-a="invite">Sostituisci link</button><button class="txt del" data-a="revoke">Revoca accesso</button></div>` : '<p>L\'accesso è chiuso. Schede e storico sono conservati.</p><div><button class="pri" data-a="invite">Crea un nuovo link</button></div>'}</section>
   <div><button class="txt del" data-a="delath">Elimina allievo e tutti i suoi dati</button></div></div></main>`;
+}
+function foglio() {
+  const a = S.athletes.find(a => a.id === S.aid), F = S.fg, s = F.s; let body;
+  if (!s) body = `<p>Quale foglio vuoi portare nell'app?</p><div class="list">${F.tabs.slice().reverse().map(t => { const p = progOf(a, t); return `<button data-a="tab" data-v="${t.gid}"><span><h3>${esc(t.title)}</h3><small>${p ? (p.active ? 'Scheda attiva, si aggiorna' : 'Già nell\'app, si aggiorna') : 'Nuovo'}</small></span></button>`; }).join('')}</div>`;
+  else {
+    const D = F.diff, L = (t, l) => l.length ? `<p><b>${t}:</b> ${esc(l.join(', '))}</p>` : '', nov = s.days.flatMap(d => d.ex).filter(e => !e.video).map(e => short(e.name));
+    body = `<div class="stackv"><div class="box stackv" style="gap:6px"><h2>${esc(s.title)}</h2>${F.old ? (D.added.length + D.removed.length + D.changed.length ? L('Aggiunti', D.added) + L('Tolti', D.removed) + L('Modificati', D.changed) : '<p>Nessuna differenza negli esercizi.</p>') + '<p><small>I carichi già registrati restano.</small></p>' : `<p>Nuovo blocco: ${s.days.length} giorni, ${s.days.reduce((n, d) => n + d.ex.length, 0)} esercizi.</p>`}</div>
+    ${s.warnings.length || nov.length ? `<div><h3>Da verificare</h3>${s.warnings.map(w => `<p>${esc(w)}</p>`).join('')}${nov.length ? `<p>Senza video: ${esc(nov.join(', '))}</p>` : ''}</div>` : ''}
+    ${s.notes ? `<details><summary>Note visibili all'allievo</summary><p class="note">${esc(s.notes)}</p></details>` : ''}
+    ${s.days.map(d => `<div><h3>${esc(d.name)}${d.sub ? ' · ' + esc(d.sub) : ''}</h3>${d.ex.map(e => `<p>${esc(short(e.name))} <small>${esc([...new Set(e.w.map(w => w.sets))].join(' → ') || 'senza serie')}${e.ss ? ' + superserie' : ''}</small></p>`).join('')}</div>`).join('')}
+    <label class="row"><input type="checkbox" id="fact" ${F.act ? 'checked' : ''}> Scheda attiva: è quella che l'allievo vede</label>
+    <div class="row"><button class="pri" data-a="fgok">${F.old ? 'Aggiorna la scheda' : 'Pubblica la scheda'}</button><button data-a="sync">Altro foglio</button><button class="txt" data-a="go" data-v="atleta">Annulla</button></div></div>`;
+  }
+  return top_('Da Google Sheets', esc(a.name)) + `<main class="wrap wide">${body}</main>`;
+}
+function progOf(a, t) { // stessa scheda del foglio; per quelle importate da Excel conta il nome (e l'ordine, se due fogli si chiamano uguale)
+  const by = S.programs.find(p => p.data.src?.id === a.sheet && p.data.src.gid === t.gid); if (by) return by;
+  const ti = SchedaImport.clean(t.title), k = S.fg.tabs.filter(x => same(SchedaImport.clean(x.title), ti)).findIndex(x => x.gid === t.gid), p = S.programs.filter(p => same(p.title, ti))[k];
+  return p && !p.data.src ? p : undefined;
 }
 function editor() {
   const p = S.draft, F = (path, v, ph = '', x = '') => `<input data-p="${path}" value="${esc(v)}" placeholder="${ph}" aria-label="${ph || path}" ${x}>`;
@@ -254,7 +276,7 @@ const loadTrainer = async () => { [S.athletes, S.allP, S.allS] = await Promise.a
 const dirty = () => { S.dirty = true; };
 const blankEx = n => ({ id: uid(), name: '', video: '', note: '', ss: false, w: Array.from({ length: n }, () => ({ sets: '', rir: '', rec: '', note: '' })) });
 const nextSort = () => Math.max(-1, ...S.programs.map(p => p.sort)) + 1;
-const invUrl = c => location.href.split('#')[0] + '#accesso-' + c;
+const invUrl = c => location.href.split('#')[0] + '#' + c;
 async function openEditor(p) { S.draft = structuredClone(p); S.dirty = false; if (!S.lib.length) S.lib = await db.library(); S.openEx = null; await go('editor'); }
 const A = {
   async role(b) { if (S.dirty && !await ask('Uscire senza salvare le modifiche alla scheda?', 'Esci senza salvare', true)) return; S.dirty = false; S.draft = null; S.role = b.dataset.v; await loadTrainer(); if (S.role === 'athlete') { const a = S.athletes.find(a => a.id === S.aid) || S.athletes.find(a => S.allP.some(p => p.athlete_id === a.id)); if (a) await openAthlete(a.id); S.view = 'scheda'; } else S.view = 'atleti'; render(); },
@@ -280,15 +302,27 @@ const A = {
   async done() { const p = P(), d = p.data.days[S.day], open = d.ex.some(e => !getLog(p, e, S.week)?.sets.some(s => s.done)); if (open && !await ask('Alcuni esercizi non hanno serie segnate. Concludere comunque la seduta?', 'Concludi')) return;
     const s = { program_id: p.id, athlete_id: p.athlete_id, week: S.week, day_id: d.id, done_at: new Date().toISOString() }; S.sessions.set(sesKey(s), s); Promise.resolve(db.putSession(s)).catch(say); S.ed = null; stopTimer(); render(); scrollTo(0, 0); toast('Seduta conclusa'); },
   undone() { const p = P(), s = ses(p, S.week, p.data.days[S.day]); S.sessions.delete(sesKey(s)); Promise.resolve(db.delSession(s)).catch(say); const y = scrollY; render(); scrollTo(0, y); },
-  async open(b) { await openAthlete(b.dataset.v); S.inv = ''; await go('atleta'); },
+  async open(b) { await openAthlete(b.dataset.v); S.relink = false; await go('atleta'); },
   async restart() { await db.restart(); S.aid = null; await loadTrainer(); render(); toast('Demo ripristinata'); },
   async edit(b) { await openEditor(S.programs.find(p => p.id === b.dataset.v)); },
   async new() { await openEditor({ id: uid(), athlete_id: S.aid, title: '', type: '', notes: '', weeks: 6, active: true, sort: nextSort(), data: { days: [{ id: uid(), name: 'Day 1', sub: '', note: '', ex: [blankEx(6)] }] } }); S.openEx = S.draft.data.days[0].ex[0].id; render(); },
-  async dup(b) { const p = structuredClone(S.programs.find(p => p.id === b.dataset.v)); p.id = uid(); p.title += ' (copia)'; p.sort = nextSort(); p.active = false; delete p.updated_at; p.data.days.forEach(d => { d.id = uid(); d.ex.forEach(e => e.id = uid()); }); await openEditor(p); dirty(); },
+  async dup(b) { const p = structuredClone(S.programs.find(p => p.id === b.dataset.v)); p.id = uid(); p.title += ' (copia)'; p.sort = nextSort(); p.active = false; delete p.updated_at; delete p.data.src; p.data.days.forEach(d => { d.id = uid(); d.ex.forEach(e => e.id = uid()); }); await openEditor(p); dirty(); },
   async activate(b) { await db.saveProgram({ ...S.programs.find(p => p.id === b.dataset.v), active: true }); await openAthlete(S.aid); render(); toast('Scheda attivata'); },
-  async invite() { const a = S.athletes.find(a => a.id === S.aid); if (a.access && !await ask('Il link attuale smetterà di funzionare. Crearne uno nuovo?', 'Crea nuovo link')) return; S.inv = invUrl(await db.invite(S.aid)); await loadTrainer(); render(); $(".plink").scrollIntoView({ block: 'center' }); },
-  async revoke() { if (!await ask('L\'allievo non potrà più entrare finché non crei un nuovo link. Revocare?', 'Revoca', true)) return; await db.revoke(S.aid); S.inv = ''; await loadTrainer(); render(); toast('Accesso revocato'); },
-  copyinv() { copy(S.inv); },
+  async invite() { const a = S.athletes.find(a => a.id === S.aid); if (a.access && !await ask('Il link attuale smetterà di funzionare. Crearne uno nuovo?', 'Crea nuovo link')) return; await db.invite(S.aid); await loadTrainer(); keepY(); toast('Nuovo link pronto'); },
+  async revoke() { if (!await ask('L\'allievo non potrà più entrare finché non crei un nuovo link. Revocare?', 'Revoca', true)) return; await db.revoke(S.aid); await loadTrainer(); render(); toast('Accesso revocato'); },
+  link(b) { const a = S.athletes.find(a => a.id === (b.dataset.v || S.aid)), url = invUrl(a.code); if (canShare && b.dataset.how !== 'copy') return navigator.share({ title: NAME, text: 'Ecco la tua scheda di allenamento. Il link è personale: non inoltrarlo.', url }).catch(e => { if (e.name !== 'AbortError') copy(url); }); return copy(url); },
+  relink() { S.relink = !S.relink; render(); },
+  async sync() { const a = S.athletes.find(a => a.id === S.aid); S.fg = { ...await db.foglio(a.id), s: null }; if (!S.fg.tabs.length) throw new Error('Nel Google Sheet non ci sono fogli visibili.'); await go('foglio'); },
+  async tab(b) {
+    const a = S.athletes.find(a => a.id === S.aid), t = S.fg.tabs.find(t => String(t.gid) === b.dataset.v);
+    const [g, lib] = await Promise.all([db.foglio(a.id, t.gid), db.library(), script('vendor/xlsx.js', 'XLSX')]), s = SchedaImport.parseGrid(g, lib);
+    if (!s) throw new Error('In questo foglio non ci sono esercizi con serie e ripetizioni.');
+    const old = progOf(a, t); Object.assign(S.fg, { s, t, old, lib: g.lib, diff: old && SchedaImport.mergeIds(old, s), act: old ? old.active : true }); render(); scrollTo(0, 0);
+  },
+  async fgok() {
+    const F = S.fg, o = F.old, p = { id: o?.id || uid(), athlete_id: S.aid, title: F.s.title, type: F.s.type, notes: F.s.notes, weeks: F.s.weeks, active: $('#fact').checked, sort: o ? o.sort : nextSort(), data: { days: F.s.days, src: { id: S.athletes.find(a => a.id === S.aid).sheet, gid: F.t.gid } } };
+    await db.importa([p], [], F.lib); S.lib = []; S.fg = null; await loadTrainer(); await openAthlete(S.aid); await go('atleta'); toast(o ? 'Scheda aggiornata' : 'Scheda pubblicata');
+  },
   async delath() { const a = S.athletes.find(a => a.id === S.aid); if (!await ask(`Eliminare ${a.name} con schede, storico e accesso? Non si può annullare.`, 'Elimina', true)) return; await db.deleteAthlete(a.id); S.aid = null; await loadTrainer(); await go('atleti'); },
   addday() { const D = S.draft.data.days; D.push({ id: uid(), name: 'Day ' + (D.length + 1), sub: '', note: '', ex: [blankEx(S.draft.weeks)] }); S.openEx = D.at(-1).ex[0].id; redraw(); },
   async delday(b) { if (S.draft.data.days.length < 2) return toast('La scheda deve avere almeno un giorno.'); if (await ask('Eliminare questo giorno con i suoi esercizi?', 'Elimina', true)) { S.draft.data.days.splice(+b.dataset.i, 1); redraw(); } },
@@ -314,14 +348,16 @@ const A = {
       const programs = pick.map(s => { const p = { id: uid(), athlete_id: aid, title: s.title, type: s.type, notes: s.notes, weeks: s.weeks, active: s === last, sort: sort++, data: { days: s.days } };
         if (S.impL) s.logs.forEach(l => logs.push({ ...l, program_id: p.id, athlete_id: aid, updated_at: at })); return p; });
       await db.importa(programs, logs, S.imp.lib); S.lib = [];
-      S.imp = null; await loadTrainer(); await openAthlete(aid); S.inv = ''; await go('atleta'); toast('Import completato');
+      S.imp = null; await loadTrainer(); await openAthlete(aid); await go('atleta'); toast('Import completato');
     } catch (e) { say(e); render(); }
   }
 };
 let nb = 0; async function busy(p) { nb++; const t = setTimeout(() => document.body.classList.add('busy'), 250); try { return await p; } finally { nb--; clearTimeout(t); if (!nb) document.body.classList.remove('busy'); } }
-const SLOW = new Set(['open', 'save', 'delprog', 'doimp', 'dolib', 'invite', 'revoke', 'delath', 'activate', 'edit', 'new', 'dup', 'logout']); let lockA = false;
+const SLOW = new Set(['open', 'save', 'delprog', 'doimp', 'dolib', 'invite', 'revoke', 'sync', 'tab', 'fgok', 'delath', 'activate', 'edit', 'new', 'dup', 'logout']); let lockA = false;
 // aggiorna caselle e carico senza ridisegnare, cosi' il tocco successivo non va perso
 function patchSet(sec, e) { const t = document.createElement('div'), p = P(), d = p.data.days[S.day]; t.innerHTML = card(p, d, e, false); const n = t.querySelectorAll('.chip'); sec.querySelectorAll('.chip').forEach((c, i) => [...c.children].forEach((x, j) => x.firstChild.data = n[i].children[j].textContent)); sec.querySelector('.pill').firstChild.data = t.querySelector('.pill').textContent; if (T.full) bar(); }
+// codice trainer (64 caratteri) o codice breve dell'allievo, da solo o dentro il link
+const codeIn = t => (t.match(/[0-9a-f]{64}/) || t.trim().match(/(?:^|#)([a-z2-9]{16})$/)?.slice(1) || [])[0];
 const exOf = sec => P().data.days[S.day].ex.find(x => x.id === sec.dataset.e);
 function keepY(focus) { const y = scrollY; render(); scrollTo(0, y); if (focus) $(focus)?.focus({ preventScroll: true }); }
 function redraw() { dirty(); const y = scrollY; render(); scrollTo(0, y); }
@@ -349,7 +385,8 @@ app.addEventListener('change', async e => {
 app.addEventListener('submit', async e => {
   e.preventDefault(); const b = e.submitter; if (b) b.disabled = true; const v = id => $('#' + id).value.trim();
   try {
-    if (e.target.id === 'fcode') { const c = (v('icode').match(/[0-9a-f]{64}/) || [])[0]; if (!c) return toast('Il link non è completo. Copialo di nuovo per intero.'); await busy(db.enter(c)); await start(); }
+    if (e.target.id === 'fcode') { const c = codeIn(v('icode')); if (!c) return toast('Il link non è completo. Copialo di nuovo per intero.'); await busy(db.enter(c)); await start(); }
+    else if (e.target.id === 'fsheet') { const r = await busy(db.collega(S.aid, v('isheet'))); await loadTrainer(); S.relink = false; render(); toast('Collegato: ' + r.title); }
     else if (e.target.id === 'fnew') { await busy(db.addAthlete(v('inew'))); await loadTrainer(); render(); }
   } catch (x) { say(x); } finally { if (b) b.disabled = false; }
 });
@@ -360,7 +397,7 @@ async function start() {
   const m = await db.me(); if (!m) { S.view = 'login'; return render(); }
   if (db.demo) return A.role({ dataset: { v: 'athlete' } });
   S.role = m.role;
-  if (m.role === 'trainer') { await loadTrainer(); S.view = 'atleti'; }
+  if (m.role === 'trainer') { await loadTrainer(); S.view = 'atleti'; db.links().then(async () => { await loadTrainer(); if (S.view === 'atleti') keepY(); }).catch(say); }
   else { S.athletes = [m.athlete]; await openAthlete(m.athlete.id); S.view = 'scheda'; }
   render(); if (db.pending()) toast('Allenamenti in attesa di rete: verranno inviati da soli.');
 }
@@ -373,8 +410,9 @@ async function fresh() {
   render(); scrollTo(0, y);
 }
 db.on?.(fresh, toast, m => { S.view = 'login'; S.role = null; render(); toast(m); });
+addEventListener('hashchange', () => { if (!db.demo && codeIn(location.hash)) location.reload(); });
 (async () => {
-  const c = (location.hash.match(/^#accesso-([0-9a-f]{64})$/) || [])[1];
+  const c = codeIn(location.hash);
   // iPhone: l'icona in Home ha una memoria separata dal browser, quindi il link deve restare nell'indirizzo
   const ios = navigator.standalone !== undefined; if (ios) $('link[rel=manifest]')?.remove();
   if (c && !db.demo) { if (navigator.standalone !== false) history.replaceState(null, '', location.pathname); if (Store.ls.get('scheda-codice') !== c) await db.enter(c); }

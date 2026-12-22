@@ -44,6 +44,7 @@ function parseSheet(ws, title, videos) {
     let x = cell(r, c);
     if (span && (!x || x.v === undefined)) { const m = merged.get(r + ',' + c); if (m && m[1] === c) x = cell(...m); }
     if (!x || x.v === undefined || x.v === null || x.t === 'e') return '';
+    if (x.dm) { if (where) warnings.push(`${where}: Google Sheets aveva convertito il valore in una data, letto come "${x.v}"`); return x.v; }
     if (x.t === 'n' && x.z && XLSX.SSF.is_date(x.z)) {
       const d = XLSX.SSF.parse_date_code(x.v), t = d.d + '-' + d.m;
       if (where) warnings.push(`${where}: Excel aveva convertito il valore in una data, letto come "${t}"`);
@@ -149,5 +150,24 @@ function parseSheet(ws, title, videos) {
   for (const d of p.days) { const l = d.ex[d.ex.length - 1]; if (l.ss) { l.ss = false; warnings.push(`${short0(l.name)}: superserie senza esercizio successivo in ${d.name}`); } }
   return { ...p, athlete, logs, warnings };
 }
-globalThis.SchedaImport = { parseWorkbook, clean, uid, EMOJI, short: short0 };
+// Griglia letta da Google Sheets: stessa interpretazione degli Excel
+function parseGrid(g, lib) {
+  const ws = {}, videos = new Map(); let mc = 0;
+  g.rows.forEach((row, r) => row.forEach((v, c) => { if (v === '' || v === null) return; mc = Math.max(mc, c); ws[XLSX.utils.encode_cell({ r, c })] = v.d ? { t: 's', v: v.d, dm: true } : { t: typeof v === 'number' ? 'n' : 's', v: typeof v === 'boolean' ? String(v) : v }; }));
+  if (!g.rows.length) return null;
+  ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: g.rows.length - 1, c: mc } }); ws['!merges'] = g.merges.map(m => ({ s: { r: m[0], c: m[1] }, e: { r: m[2], c: m[3] } }));
+  [...lib, ...g.lib].forEach(e => { if (e.video || !videos.has(norm(e.name))) videos.set(norm(e.name), e.video); });
+  return parseSheet(ws, clean(g.title), videos);
+}
+// Aggiorna una scheda esistente conservando gli identificativi, quindi anche i carichi registrati
+function mergeIds(old, s) {
+  const free = new Map(old.data.days.flatMap(d => d.ex.map(e => [e.id, { e, d }]))), days = new Set(), nm = e => norm(short0(e.name)), diff = { added: [], removed: [], changed: [] };
+  const val = e => JSON.stringify([e.w, e.ss, e.note]);
+  s.days.forEach((d, i) => { const o = old.data.days.find(x => !days.has(x.id) && norm(x.name) === norm(d.name)) || (old.data.days[i] && !days.has(old.data.days[i].id) && old.data.days[i]); if (o) { d.id = o.id; days.add(o.id); } });
+  const take = (e, f) => { for (const [id, x] of free) if (nm(x.e) === nm(e) && f(x)) { free.delete(id); e.id = id; e._k = 1; if (val(x.e) !== val(e)) diff.changed.push(short0(e.name)); return; } };
+  s.days.forEach(d => d.ex.forEach(e => take(e, x => x.d.id === d.id))); s.days.forEach(d => d.ex.forEach(e => { if (!e._k) take(e, () => true); }));
+  s.days.forEach(d => d.ex.forEach(e => { if (!e._k) diff.added.push(short0(e.name)); delete e._k; })); free.forEach(x => diff.removed.push(short0(x.e.name)));
+  return diff;
+}
+globalThis.SchedaImport = { parseGrid, mergeIds, parseWorkbook, clean, uid, EMOJI, short: short0 };
 })();

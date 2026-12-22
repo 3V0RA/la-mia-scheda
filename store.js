@@ -67,13 +67,15 @@ function demoData() {
 function Demo() {
   const K = 'scheda-demo-1';
   let D = ls.get(K) || demoData();
-  D.athletes.forEach(a => a.access ??= !!a.user_id); // dati salvati dalla prima versione della demo
+  D.athletes.forEach(a => { a.access ??= !!a.user_id; if (a.access) a.code ??= 'demo'; }); // dati salvati dalla prima versione della demo
   const save = () => ls.set(K, D), copy = x => structuredClone(x);
   return {
     demo: true, pending: () => 0,
     async me() { return { role: 'trainer' }; },
     async athletes() { return copy(D.athletes); },
-    async addAthlete(name) { const a = { id: uid(), name, access: false, created_at: new Date().toISOString() }; D.athletes.push(a); save(); return copy(a); },
+    async links() {},
+    async collega(id) { throw new Error('Nella demo non si possono collegare Google Sheet.'); },
+    async addAthlete(name) { const a = { id: uid(), name, access: true, code: 'demo', created_at: new Date().toISOString() }; D.athletes.push(a); save(); return copy(a); },
     async deleteAthlete(id) {
       D.athletes = D.athletes.filter(a => a.id !== id); D.programs = D.programs.filter(p => p.athlete_id !== id);
       for (const t of ['logs', 'sessions']) for (const k in D[t]) if (D[t][k].athlete_id === id) delete D[t][k];
@@ -95,8 +97,8 @@ function Demo() {
       for (const p of programs) await this.saveProgram(p);
       logs.forEach(l => D.logs[logKey(l)] = copy(l)); const m = new Map(D.lib.map(e => [e.name, e])); lib.forEach(e => m.set(e.name, e)); D.lib = [...m.values()]; save();
     },
-    async invite(id) { D.athletes.find(a => a.id === id).access = true; save(); return 'esempio-non-attivo-nella-demo'; },
-    async revoke(id) { D.athletes.find(a => a.id === id).access = false; save(); },
+    async invite(id) { Object.assign(D.athletes.find(a => a.id === id), { access: true, code: 'demo', revoked: false }); save(); },
+    async revoke(id) { Object.assign(D.athletes.find(a => a.id === id), { access: false, code: '', revoked: true }); save(); },
     async restart() { ls.del(K); D = demoData(); save(); }
   };
 }
@@ -176,8 +178,11 @@ function Drive(cfg) {
     async logs(aid) { return isAth() ? overlay('logs', logKey) : call('logs', { athlete_id: aid }); },
     async addAthlete(name) { const a = await call('addAthlete', { name }); M.athletes.push(a); keep(); return a; },
     async deleteAthlete(id) { await call('deleteAthlete', { id }); M.athletes = M.athletes.filter(a => a.id !== id); for (const t of ['programs', 'sessions']) M[t] = M[t].filter(x => x.athlete_id !== id); keep(); },
-    async invite(id) { const c = await call('invite', { id }); M.athletes.find(a => a.id === id).access = true; keep(); return c; },
-    async revoke(id) { await call('revoke', { id }); M.athletes.find(a => a.id === id).access = false; keep(); },
+    async invite(id) { const c = await call('invite', { id }); Object.assign(M.athletes.find(a => a.id === id), { access: true, revoked: false, code: c }); keep(); },
+    async revoke(id) { await call('revoke', { id }); Object.assign(M.athletes.find(a => a.id === id), { access: false, revoked: true, code: '' }); keep(); },
+    async links() { if (M.athletes.some(a => !a.access && !a.revoked)) { M.athletes = await call('links'); keep(); } },
+    async collega(id, sheet) { const r = await call('collega', { id, sheet }); M.athletes.find(a => a.id === id).sheet = r.sheet; keep(); return r; },
+    async foglio(id, gid) { return call('foglio', gid === undefined ? { id } : { id, gid }); },
     async saveProgram(p) { await call('saveProgram', { program: p }); saved(p); keep(); },
     async deleteProgram(id) { await call('deleteProgram', { id }); M.programs = M.programs.filter(p => p.id !== id); M.sessions = M.sessions.filter(s => s.program_id !== id); keep(); },
     async importa(programs, logs, lib) { const have = new Map((await this.library()).map(e => [e.name, e.video])); await call('importa', { programs, logs, lib: lib.filter(e => have.get(e.name) !== e.video) }); programs.forEach(saved); this._lib = null; keep(); },
