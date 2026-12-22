@@ -1,0 +1,153 @@
+// Legge gli Excel della "Scheda Maschera" e li trasforma in schede dell'app.
+// Funziona per righe: nome esercizio, poi 6 righe settimana. Nessun dato viene dedotto in silenzio:
+// ogni interpretazione dubbia finisce in `warnings`.
+(() => {
+const EMOJI = /^[^\p{L}\p{N}]+/u;
+const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
+const GROUP = /^(FULL BODY|SQUAT|AFFONDI|CHEST|PUSH UP|GAMBE|SHRUGS|SPALLE|ABS|BICIPITI|DORSO|STACCHI|TRICIPITI|PLANK)\s+(?=\S)/;
+const short0 = s => { const t = clean(s).replace(EMOJI, ''); return t === clean(s) ? t : t.replace(GROUP, ''); };
+const norm = s => clean(s).replace(EMOJI, '').toLowerCase();
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id' + Math.random().toString(36).slice(2) + Date.now().toString(36));
+const isWeek = s => /^week\s*\d+\s*$/i.test(s);
+const isNote = s => /^note\s*:?/i.test(s);
+const num = s => { const v = String(s).trim().replace(',', '.'); return /^\d+(\.\d+)?$/.test(v) ? +v : null; };
+
+function parseWorkbook(buf, fileName) {
+  const wb = XLSX.read(buf, { type: 'array', cellNF: true, cellFormula: false });
+  const lib = [], videos = new Map();
+  const db = wb.Sheets['Database_Link'];
+  if (db) {
+    for (const r of XLSX.utils.sheet_to_json(db, { header: 1, defval: '' }).slice(1)) {
+      const name = clean(r[0]); if (!name) continue;
+      const video = [r[3], r[1], r[2]].map(clean).find(u => /^https:\/\//.test(u)) || '';
+      if (!videos.has(norm(name))) { videos.set(norm(name), video); lib.push({ name, video }); }
+    }
+  }
+  const sheets = [];
+  wb.SheetNames.forEach((title, i) => {
+    if (/^(Foglio 3|Database_Link)$/.test(title) || wb.Workbook?.Sheets?.[i]?.Hidden) return;
+    const s = parseSheet(wb.Sheets[title], clean(title), videos);
+    if (s) sheets.push(s);
+  });
+  return { sheets, lib, fileName };
+}
+
+function parseSheet(ws, title, videos) {
+  if (!ws['!ref']) return null;
+  const rows = XLSX.utils.decode_range(ws['!ref']).e.r + 1, warnings = [];
+  const merged = new Map();
+  for (const m of ws['!merges'] || []) for (let r = m.s.r; r <= m.e.r; r++) for (let c = m.s.c; c <= m.e.c; c++)
+    if (r !== m.s.r || c !== m.s.c) merged.set(r + ',' + c, [m.s.r, m.s.c]);
+  const cell = (r, c) => ws[XLSX.utils.encode_cell({ r, c })];
+  // valore testuale; `span` = segue le celle unite in verticale
+  const get = (r, c, where, span) => {
+    let x = cell(r, c);
+    if (span && (!x || x.v === undefined)) { const m = merged.get(r + ',' + c); if (m && m[1] === c) x = cell(...m); }
+    if (!x || x.v === undefined || x.v === null || x.t === 'e') return '';
+    if (x.t === 'n' && x.z && XLSX.SSF.is_date(x.z)) {
+      const d = XLSX.SSF.parse_date_code(x.v), t = d.d + '-' + d.m;
+      if (where) warnings.push(`${where}: Excel aveva convertito il valore in una data, letto come "${t}"`);
+      return t;
+    }
+    return x.t === 'n' ? String(Math.round(x.v * 1000) / 1000) : clean(x.v);
+  };
+  const A = r => r < rows ? get(r, 0) : '';
+  const exAt = r => {
+    const a = A(r);
+    if (!a || isWeek(a) || isNote(a) || /^(day|giorno)\b/i.test(a) || /^(esercizio|nome|tipo di allenamento)$/i.test(a)) return 0;
+    if (isWeek(A(r + 1))) return 1;
+    return !A(r + 1) && isWeek(A(r + 2)) ? 2 : 0;
+  };
+  const p = { title, type: '', notes: '', weeks: 6, days: [] }, logs = [], extra = [];
+  let athlete = '', day = null, map = null;
+  const oldStyle = !/^nome$/i.test(A(0));
+  if (oldStyle) { athlete = A(0); p.type = A(1); }
+  else { athlete = get(0, 1); p.type = get(1, 1); p.notes = String(cell(2, 1)?.v ?? '').trim(); }
+
+  for (let r = oldStyle ? 2 : 3; r < rows; r++) {
+    const a = A(r); if (!a || isWeek(a)) continue;
+    if (/^esercizio$/i.test(a)) { map = [1, 2, 3].find(c => /^serie/i.test(get(r, c))) || null; continue; }
+    const off = exAt(r);
+    if (off) {
+      if (!day) p.days.push(day = { id: uid(), name: 'Day 1', sub: '', note: '', ex: [] });
+      const ex = readExercise(r, off); day.ex.push(ex);
+      r += off + 5; // le 6 righe settimana, poi si riparte
+      while (r > 0 && r < rows && exAt(r)) r--; // blocchi piu' corti di 6 righe
+      continue;
+    }
+    if (isNote(a)) {
+      const t = [1, 2, 3, 4, 5].map(c => get(r, c)).filter(Boolean).join(' '), own = a.replace(/^note\s*:?/i, '').trim();
+      if (day && (t || own)) day.note = [day.note, own, t].filter(Boolean).join(' ');
+      continue;
+    }
+    if (/^(day|giorno)\b/i.test(a) || exAt(r + 1) || (/^esercizio$/i.test(A(r + 1)) && exAt(r + 2))) {
+      const sub = [3, 4, 5].map(c => get(r, c)).filter(t => t && !/^durata/i.test(t) && !/week\s*\/\s*day/i.test(t)).join(' ');
+      p.days.push(day = { id: uid(), name: a.replace(/\p{Extended_Pictographic}\uFE0F?/gu, '').trim(), sub, note: '', ex: [] });
+      continue;
+    }
+    extra.push([a, get(r, 1)].filter(Boolean).join(' '));
+  }
+
+  function readExercise(r, off) {
+    const name = A(r), short = short0(name);
+    let cS = 2, cR = -1, cT = 3, head = false;
+    for (let c = 1; c < 7; c++) {
+      const h = get(r, c).toLowerCase();
+      if (h.startsWith('serie')) { cS = c; head = true; } else if (h === 'rir') cR = c; else if (h === 'rec') cT = c;
+    }
+    const own = head; // intestazione sulla riga dell'esercizio; nei fogli vecchi e' solo sopra il primo
+    if (!head && map) { cS = map; cT = map + 1; head = true; }
+    let note = ''; for (let c = cT + 1; c < 12 && !note; c++) { note = String(cell(r, c)?.v ?? '').trim(); if (/^kg$/i.test(note) || num(note) !== null) note = ''; }
+    const src = own ? r + 1 : r, hasDefault = !own || off === 2;
+    let sets = hasDefault ? get(src, cS, short) : '', rir = hasDefault && cR > 0 ? get(src, cR, short + ' (RIR)') : '', rec = hasDefault ? get(src, cT) : '';
+    if (/^@/.test(sets)) { note = [sets, note].filter(Boolean).join(' · '); sets = ''; }
+    const id = uid(), w = [], baseRec = rec;
+    let n = 0; const first = r + off;
+    while (n < 6 && first + n < rows && !(n && exAt(first + n))) n++;
+    for (let i = 0; i < 6; i++) {
+      const q = first + i; let kg = [], wn = '', raw = '';
+      if (i < n) {
+        if (head) {
+          const st = get(q, cS, `${short} W${i + 1}`, true);
+          // nei fogli vecchi la stessa colonna puo' contenere i carichi della settimana
+          if (st && !own && !/[x*]/i.test(st) && /^\d+([.,]\d+)?\s*(kg\b.*|[,;/-]?\s*[\d.,;/\s-]*)$/i.test(st)) kg.push(...st.replace(/kg/gi, ' ').split(/[,;/\s-]+/).map(num).filter(v => v !== null));
+          else sets = st || sets;
+          if (cR > 0) rir = get(q, cR, `${short} W${i + 1} (RIR)`, true) || rir;
+          const b = get(q, 1, '', true); if (b && !/guarda esecuzione|link mancante|\.(gif|mp4)$/i.test(b) && cS !== 1) wn = b;
+          const t = get(q, cT, '', true);
+          // carichi scritti nella colonna del recupero (nessun recupero e' sotto i 30 secondi)
+          if (t) { const v = num(t); if ((v !== null && v > 0 && v < 30 && baseRec) || /^\d+([.,]\d+)?\s*\+/.test(t)) raw = t; else rec = t; }
+        }
+        for (let c = head ? cT + 1 : 2; c < 12; c++) {
+          let t = get(q, c); if (!t || /^kg$/i.test(t)) continue;
+          const pres = t.match(/^\d+\s*[x*]\s*\d.*/i);
+          if (pres && !/kg/i.test(t)) { sets = t; continue; } // prescrizione, non carico
+          t = t.replace(/\s*kg\b\.?/gi, '').trim();
+          const parts = t.split(/[,;/-]\s*|\s+/).map(num);
+          if (num(t) !== null) kg.push(num(t));
+          else if (parts.length > 1 && parts.every(v => v !== null)) kg.push(...parts);
+          else if (/^\d/.test(t)) raw = raw ? raw + ' ' + t : t;
+          else wn = [wn, t].filter(Boolean).join(' · ');
+        }
+        if (raw) {
+          if (num(raw) !== null) kg.push(num(raw));
+          warnings.push(`${short} W${i + 1}: "${raw}" nella colonna sbagliata o in formato libero, letto come carico`);
+        }
+      }
+      w.push({ sets, rir, rec: /^(ss|0)$/i.test(rec) ? '' : rec, note: wn });
+      if (kg.length || raw) logs.push({ week: i + 1, day_id: day.id, ex_id: id, ex_name: short, sets: kg.map(k => ({ kg: k, reps: null, done: true })), note: num(raw) === null ? raw : '' });
+    }
+    if (w.some(x => !x.sets)) warnings.push(`${short}: serie/ripetizioni mancanti`);
+    return { id, name, video: videos.get(norm(name)) || '', note, ss: /^(ss|0)$/i.test(baseRec || rec) || (!baseRec && !w[0].rec && /^(ss|0)$/i.test(get(first, cT))), w };
+  }
+
+  p.days = p.days.filter(d => d.ex.length);
+  if (!p.days.length) return null;
+  if (!logs.length && p.days.every(d => d.ex.every(e => e.w.every(x => !x.sets)))) return null; // modello vuoto, non una scheda
+  if (extra.length) p.notes = [p.notes, ...extra].filter(Boolean).join('\n');
+  // un SS sull'ultimo esercizio del giorno non ha un compagno
+  for (const d of p.days) { const l = d.ex[d.ex.length - 1]; if (l.ss) { l.ss = false; warnings.push(`${short0(l.name)}: superserie senza esercizio successivo in ${d.name}`); } }
+  return { ...p, athlete, logs, warnings };
+}
+globalThis.SchedaImport = { parseWorkbook, clean, uid, EMOJI, short: short0 };
+})();
