@@ -85,7 +85,7 @@ function parseSheet(ws, title, videos) {
       p.days.push(day = { id: uid(), name: a.replace(/\p{Extended_Pictographic}\uFE0F?/gu, '').trim(), sub, note: '', ex: [] });
       continue;
     }
-    extra.push([a, get(r, 1)].filter(Boolean).join(' '));
+    if (!oldStyle) extra.push([a, get(r, 1)].filter(Boolean).join(' ')); // nei fogli vecchi sono nomi di esercizi senza settimane
   }
 
   function readExercise(r, off) {
@@ -126,7 +126,7 @@ function parseSheet(ws, title, videos) {
           const parts = t.split(/[,;/-]\s*|\s+/).map(num);
           if (num(t) !== null) kg.push(num(t));
           else if (parts.length > 1 && parts.every(v => v !== null)) kg.push(...parts);
-          else if (/^\d/.test(t)) raw = raw ? raw + ' ' + t : t;
+          else if (/^\d/.test(t) && !/serie|cluster|rip|rep|sec|eccentr|ferm|tempo|week|settiman/i.test(t)) raw = raw ? raw + ' ' + t : t;
           else wn = [wn, t].filter(Boolean).join(' · ');
         }
         if (raw) {
