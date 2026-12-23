@@ -206,7 +206,8 @@ function foglio() {
 }
 function progOf(a, t) { // stessa scheda del foglio; per quelle importate da Excel conta il nome (e l'ordine, se due fogli si chiamano uguale)
   const by = S.programs.find(p => p.data.src?.id === a.sheet && p.data.src.gid === t.gid); if (by) return by;
-  const ti = SchedaImport.clean(t.title), k = S.fg.tabs.filter(x => same(SchedaImport.clean(x.title), ti)).findIndex(x => x.gid === t.gid), p = S.programs.filter(p => same(p.title, ti))[k];
+  const nm = x => x.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), ti = nm(t.title); // l'Excel perde caratteri come la barra: "Ottobre/Novembre" era diventato "OttobreNovembre"
+  const k = S.fg.tabs.filter(x => nm(x.title) === ti).findIndex(x => x.gid === t.gid), p = S.programs.filter(p => nm(p.title) === ti)[k];
   return p && !p.data.src ? p : undefined;
 }
 function editor() {
