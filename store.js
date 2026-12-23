@@ -181,6 +181,7 @@ function Drive(cfg) {
     async invite(id) { const c = await call('invite', { id }); Object.assign(M.athletes.find(a => a.id === id), { access: true, revoked: false, code: c }); keep(); },
     async revoke(id) { await call('revoke', { id }); Object.assign(M.athletes.find(a => a.id === id), { access: false, revoked: true, code: '' }); keep(); },
     async links() { if (M.athletes.some(a => !a.access && !a.revoked)) { M.athletes = await call('links'); keep(); } },
+    async clip(v) { return call('clip', { v }); },
     async collega(id, sheet) { const r = await call('collega', { id, sheet }); M.athletes.find(a => a.id === id).sheet = r.sheet; keep(); return r; },
     async foglio(id, gid) { return call('foglio', gid === undefined ? { id } : { id, gid }); },
     async saveProgram(p) { await call('saveProgram', { program: p }); saved(p); keep(); },

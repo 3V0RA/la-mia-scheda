@@ -52,11 +52,39 @@ function seek() { // apre la prossima seduta da fare
   const k = Math.min(open > last ? open : last + 1, p.weeks * D.length - 1); S.week = Math.floor(k / D.length) + 1; S.day = k % D.length;
 }
 
+/* ---------- video degli esercizi, in loop dentro la scheda ---------- */
+const vid = u => /drive\.google\.com\/file\/d\/([\w-]{25,60})/.exec(u || '')?.[1], CL = new Map(); // id del file: indirizzo locale, attesa o errore
+const videoBox = e => { const v = vid(e.video), link = /^https:\/\//.test(e.video) ? `<a href="${esc(e.video)}" target="_blank" rel="noopener">Guarda esecuzione</a>` : ''; return v && db.clip ? `<div class="clip" data-v="${v}" data-n="${esc(short(e.name))}" data-u="${esc(e.video)}"><p>Carico il video…</p></div>` : link; };
+function clip(v) { // telefono prima, archivio poi: ogni video si scarica una volta sola
+  if (!CL.has(v)) CL.set(v, (async () => {
+    const box = await globalThis.caches?.open('scheda-video').catch(() => null), hit = await box?.match('clip-' + v);
+    let b = hit && await hit.blob();
+    if (!b) { const r = await db.clip(v); b = new Blob([Uint8Array.from(atob(r.b), c => c.charCodeAt(0))], { type: r.m }); box?.put('clip-' + v, new Response(b, { headers: { 'content-type': r.m } })).catch(() => {}); }
+    return { url: URL.createObjectURL(b), gif: b.type === 'image/gif' };
+  })().catch(e => { CL.delete(v); throw e; }));
+  return CL.get(v);
+}
+async function showClip() {
+  const el = $('.clip'); if (!el) return;
+  try {
+    const c = await clip(el.dataset.v); if (!el.isConnected) return;
+    const m = document.createElement(c.gif ? 'img' : 'video'); if (c.gif) m.alt = el.dataset.n; else { m.muted = m.loop = m.autoplay = m.playsInline = true; m.setAttribute('muted', ''); m.setAttribute('playsinline', ''); m.setAttribute('aria-label', 'Esecuzione: ' + el.dataset.n); }
+    m.src = c.url; el.replaceChildren(m);
+    m.play?.().catch(() => { m.controls = true; }); // con il risparmio energetico iPhone non parte da solo
+  } catch { if (el.isConnected) el.innerHTML = `<p>Il video non si carica.<br><a href="${esc(el.dataset.u)}" target="_blank" rel="noopener">Aprilo su Drive</a></p>`; }
+}
+let warm = ''; // prepara i video della seduta aperta, cosi' in palestra partono subito
+async function warmClips() {
+  const d = S.role === 'athlete' && S.view === 'scheda' && db.clip && P()?.data.days[S.day], k = d && S.pid + '|' + d.id; if (!k || k === warm) return; warm = k;
+  await new Promise(r => setTimeout(r, 1500));
+  for (const v of new Set(d.ex.map(e => vid(e.video)).filter(Boolean))) { if (warm !== k) return; try { await clip(v); } catch (e) { if (e.code === 'NET') return void (warm = ''); } }
+}
+
 /* ---------- viste ---------- */
 function render() {
   const inner = { login, scheda, storico, atleti, atleta, editor, importa, foglio }[S.view] || scheda;
   app.innerHTML = (db.demo ? `<div class="demo"><div class="wrap wide row sp"><span>Demo con dati inventati, salvati solo in questo browser</span><span class="row"><button data-a="role" data-v="athlete" aria-pressed="${S.role === 'athlete'}">Allievo</button><button data-a="role" data-v="trainer" aria-pressed="${S.role === 'trainer'}">Trainer</button></span></div></div>` : '') + inner();
-  document.title = NAME; bar(); if (S.view === 'storico' || S.view === 'atleta') drawChart();
+  document.title = NAME; showClip(); warmClips(); bar(); if (S.view === 'storico' || S.view === 'atleta') drawChart();
 }
 const go = async v => { if (S.dirty && v !== 'editor') { if (!await ask('Ci sono modifiche non salvate alla scheda. Uscire senza salvare?', 'Esci senza salvare', true)) return; S.dirty = false; S.draft = null; } S.view = v; render(); scrollTo(0, 0); };
 const nav = () => { const L = S.role === 'trainer' ? [['atleti', 'Allievi'], ['importa', 'Importa Excel']] : [['scheda', 'Scheda'], ['storico', 'Storico']];
@@ -116,7 +144,7 @@ function card(p, d, e, on) {
   return `<section class="ex ${on ? 'on' : ''}" data-e="${e.id}"><div class="exh"><button class="name" data-a="det" aria-expanded="${det}"><h3>${g ? `<i style="--g:${COL[g]}" title="${cap(g)}"></i>` : ''}${esc(short(e.name))}</h3><span>${esc([w.sets || 'Libero', w.rir && 'RIR ' + w.rir, ss ? 'senza pausa' : w.rec && 'rec ' + w.rec + (/^\d+$/.test(w.rec) ? '″' : '')].filter(Boolean).join(' · '))}</span><u>${det ? 'Chiudi' : 'Note e video'}</u></button>
     <button class="pill" data-a="pill" aria-label="Cambia carico">${shown == null ? 'kg' : fmt(shown) + ' kg'}</button></div>
     ${w.note ? `<p class="wk">${esc(w.note)}</p>` : ''}
-    ${det ? `<div class="det">${e.note ? `<p class="note">${esc(e.note)}</p>` : ''}<p>${pr ? `Ultima volta, ${esc(S.programs.find(x => x.id === pr.program_id).title)} W${pr.week}: ${esc(setsText(pr))}` : 'Prima volta con questo esercizio.'}</p>${l?.note ? `<p>Nota: ${esc(l.note)}</p>` : ''}<div class="row">${/^https:\/\//.test(e.video) ? `<a href="${esc(e.video)}" target="_blank" rel="noopener">Guarda esecuzione</a>` : ''}<button class="txt" data-a="addset">+ Serie</button></div></div>` : ''}
+    ${det ? `<div class="det">${videoBox(e)}${e.note ? `<p class="note">${esc(e.note)}</p>` : ''}<p>${pr ? `Ultima volta, ${esc(S.programs.find(x => x.id === pr.program_id).title)} W${pr.week}: ${esc(setsText(pr))}` : 'Prima volta con questo esercizio.'}</p>${l?.note ? `<p>Nota: ${esc(l.note)}</p>` : ''}<div class="row"><button class="txt" data-a="addset">+ Serie</button></div></div>` : ''}
     <div class="chips">${chips}</div>${ed >= 0 && ed < n ? editSet(p, e, ed, nx) : ''}${ss ? `<p class="ss">Superserie con ${esc(short(ss.name))}</p>` : ''}</section>`;
 }
 function editSet(p, e, k, nx) {

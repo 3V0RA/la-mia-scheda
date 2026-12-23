@@ -32,6 +32,13 @@ function parseWorkbook(buf, fileName) {
   return { sheets, lib, fileName };
 }
 
+// Alcuni file hanno la barra nel nome della GIF e non in quello dell'MP4 ("Gatto/Botte", "Gatto Botte"): stesso esercizio
+const isMp4 = u => /\/preview/.test(u || ''), flat = s => norm(s).replace(/[^\p{L}\p{N}]/gu, '');
+function videoOf(videos, name) {
+  const v = videos.get(norm(name)) || ''; if (isMp4(v)) return v;
+  for (const [k, u] of videos) if (isMp4(u) && flat(k) === flat(name)) return u;
+  return v;
+}
 function parseSheet(ws, title, videos) {
   if (!ws['!ref']) return null;
   const rows = XLSX.utils.decode_range(ws['!ref']).e.r + 1, warnings = [];
@@ -139,7 +146,7 @@ function parseSheet(ws, title, videos) {
       if (kg.length || raw) logs.push({ week: i + 1, day_id: day.id, ex_id: id, ex_name: short, sets: kg.map(k => ({ kg: k, reps: null, done: true })), note: num(raw) === null ? raw : '' });
     }
     if (w.some(x => !x.sets)) warnings.push(`${short}: serie/ripetizioni mancanti`);
-    return { id, name, video: videos.get(norm(name)) || '', note, ss: /^(ss|0)$/i.test(baseRec || rec) || (!baseRec && !w[0].rec && /^(ss|0)$/i.test(get(first, cT))), w };
+    return { id, name, video: videoOf(videos, name), note, ss: /^(ss|0)$/i.test(baseRec || rec) || (!baseRec && !w[0].rec && /^(ss|0)$/i.test(get(first, cT))), w };
   }
 
   p.days = p.days.filter(d => d.ex.length);
