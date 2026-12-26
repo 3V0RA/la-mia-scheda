@@ -99,16 +99,19 @@ function login() {
   <small>Il link apre la tua scheda a chiunque lo abbia: non condividerlo. Se lo perdi, chiedine uno nuovo: lo storico resta.</small></form></main>`;
 }
 
+const themeBtn = () => `<div><button data-a="theme">Passa al tema ${document.documentElement.dataset.theme === 'dark' ? 'chiaro' : 'scuro'}</button></div>`;
+const setTheme = t => { document.documentElement.dataset.theme = t; Store.ls.set('scheda-tema', t); };
+document.documentElement.dataset.theme = Store.ls.get('scheda-tema') === 'dark' ? 'dark' : 'light';
 function scheda() {
   const p = P(); if (!p) return top_('Nessuna scheda', 'Il trainer non ha ancora pubblicato la tua scheda.') + '<main></main>';
   const d = p.data.days[S.day], done = ses(p, S.week, d), cur = current(p, d);
   const weeks = Array.from({ length: p.weeks }, (_, i) => i + 1).map(w => `<button data-a="week" data-v="${w}" aria-pressed="${w === S.week}" aria-label="Settimana ${w}">W${w}${p.data.days.every(x => ses(p, w, x)) ? ' ✓' : ''}</button>`).join('');
   const days = p.data.days.map((x, i) => `<button data-a="day" data-v="${i}" aria-pressed="${i === S.day}">${esc(x.name)}${x.sub ? ` <small>${esc(x.sub)}</small>` : ''}${ses(p, S.week, x) ? ' ✓' : ''}</button>`).join('');
   return `<header class="lite"><div class="wrap">${nav()}<div class="row sp" style="flex-wrap:nowrap"><div><h1>${esc(d.sub || d.name)}</h1><p class="dim">${esc([p.title, 'Week ' + S.week, d.sub ? d.name : ''].filter(Boolean).join(' · '))}</p></div><button data-a="pick" aria-expanded="${!!S.pick}">${S.pick ? 'Chiudi' : 'Cambia'}</button></div>
-    ${S.pick ? `<div class="pick"><b>Settimana</b><div class="weeks">${weeks}</div><b>Giorno</b><div class="days">${days}</div></div>` : ''}</div></header>
+    ${S.pick ? `<div class="pick"><b>Settimana</b><div class="weeks">${weeks}</div><b>Giorno</b><div class="days">${days}</div>${themeBtn()}</div>` : ''}</div></header>
     <main class="wrap">${p.notes ? `<details><summary>Note del trainer</summary><p class="note">${esc(p.notes)}</p></details>` : ''}
     ${done ? `<div class="box row sp" style="margin-bottom:12px"><b>Seduta conclusa${done.done_at ? ' il ' + date(done.done_at) : ''}</b><button data-a="undone">Riapri</button></div>` : ''}
-    ${d.ex.map(e => card(p, d, e, !done && e === cur)).join('')}
+    ${blocks(d).map(b => blockHtml(p, d, b, done ? null : cur)).join('')}
     ${d.note ? `<p class="box note" style="margin-top:20px">${esc(d.note)}</p>` : ''}</main>`;
 }
 /* ---- serie: ordine obbligato, carico e ripetizioni modificabili una per una ---- */
@@ -136,16 +139,29 @@ function current(p, d) {
   let g = last >= 0 ? todo(last) : []; if (!g.length) g = todo(i);
   return g.reduce((x, y) => nextSet(p, y) < nextSet(p, x) ? y : x);
 }
-function card(p, d, e, on) {
-  const w = wk(e, S.week), l = getLog(p, e, S.week), pr = prior(e, p, S.week), g = group(e.name), n = count(p, e), nx = nextSet(p, e), i = d.ex.indexOf(e), ss = e.ss && d.ex[i + 1];
+// gruppi di esercizi: da soli, oppure superserie con lettera e colore propri
+const LAB = /^\s*\[([A-Z])(\d)\]\s*/;
+function blocks(d) {
+  const o = []; let n = 0; for (let i = 0; i < d.ex.length;) { let j = i; while (d.ex[j].ss && d.ex[j + 1]) j++; const ex = d.ex.slice(i, j + 1), b = { ex }; if (ex.length > 1) { b.c = n % 4; b.l = (ex[0].note || '').match(LAB)?.[1] || String.fromCharCode(65 + n); n++; } o.push(b); i = j + 1; }
+  return o;
+}
+const recTxt = r => r && r !== 'SS' ? r + (/^\d+$/.test(r) ? '″' : '') : '';
+function blockHtml(p, d, b, cur) {
+  if (!b.l) return card(p, d, b.ex[0], b.ex[0] === cur);
+  const N = b.ex.map(e => count(p, e)), rec = recTxt(wk(b.ex.at(-1), S.week).rec);
+  return `<section class="sb b${b.c}" aria-label="Superserie ${b.l}"><div class="sbh"><b>Superserie ${b.l}</b><span>${[N.every(x => x === N[0]) ? N[0] + (N[0] === 1 ? ' giro' : ' giri') : '', rec ? 'pausa ' + rec + ' solo a fine giro' : 'senza pausa'].filter(Boolean).join(', ')}</span></div>
+    ${b.ex.map((e, i) => card(p, d, e, e === cur, b.l + (i + 1))).join('<p class="then"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v11M3 8.5 8 13.5l5-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>subito dopo</p>')}</section>`;
+}
+function card(p, d, e, on, lab) {
+  const w = wk(e, S.week), l = getLog(p, e, S.week), pr = prior(e, p, S.week), g = group(e.name), n = count(p, e), nx = nextSet(p, e), note = lab ? (e.note || '').replace(LAB, '') : e.note;
   const det = S.det === e.id, ed = S.ed?.e === e.id ? S.ed.k : -1, u = timed(e) ? '″' : '', shown = vals(p, e, nx < 0 ? n - 1 : nx).kg;
   const chips = Array.from({ length: n }, (_, k) => { const v = vals(p, e, k), st = v.done ? 'ok' : k === nx ? 'next' : 'lock';
-    return `<button class="chip ${st} ${k === ed ? 'sel' : ''}" data-a="chip" data-k="${k}" aria-pressed="${v.done}" ${st === 'lock' ? 'aria-disabled="true"' : ''} aria-label="Serie ${k + 1}, ${v.done ? 'fatta, tocca per correggere' : st === 'next' ? 'tocca quando l\'hai fatta' : 'prima completa la precedente'}"><b>${v.done ? '✓ ' + (v.reps ?? '') + u : esc((v.target || '').replace(/\s*(secondi|sec|").*/i, '″').slice(0, 7) || '–')}</b><span>${v.kg == null ? '&nbsp;' : fmt(v.kg) + ' kg'}</span></button>`; }).join('');
-  return `<section class="ex ${on ? 'on' : ''}" data-e="${e.id}"><div class="exh"><button class="name" data-a="det" aria-expanded="${det}"><h3>${g ? `<i style="--g:${COL[g]}" title="${cap(g)}"></i>` : ''}${esc(short(e.name))}</h3><span>${esc([w.sets || 'Libero', w.rir && 'RIR ' + w.rir, ss ? 'senza pausa' : w.rec && 'rec ' + w.rec + (/^\d+$/.test(w.rec) ? '″' : '')].filter(Boolean).join(' · '))}</span><u>${det ? 'Chiudi' : 'Note e video'}</u></button>
+    return `<button class="chip ${st} ${k === ed ? 'sel' : ''}" data-a="chip" data-k="${k}" aria-pressed="${v.done}" ${st === 'lock' ? 'aria-disabled="true"' : ''} aria-label="Serie ${k + 1}, ${v.done ? 'fatta, tocca per correggere' : st === 'next' ? 'tocca quando l\'hai fatta' : 'prima completa la precedente'}"><b>${v.done ? '✓ ' + (v.reps ?? '') + u : esc((v.target || '').replace(/\s*(secondi|sec|").*/i, '″').slice(0, 7) || '–')}</b>${v.kg == null ? '' : `<span>${fmt(v.kg)} kg</span>`}</button>`; }).join('');
+  return `<section class="ex ${on ? 'on' : ''} ${nx < 0 ? 'fin' : ''}" data-e="${e.id}"><div class="exh"><button class="name" data-a="det" aria-expanded="${det}">${g || lab ? `<span class="tag">${lab ? `<b>${lab}</b>` : ''}${g ? `<em style="--g:${COL[g]}">${cap(g)}</em>` : ''}</span>` : ''}<h3>${esc(short(e.name))}</h3><span>${esc([w.sets || 'Libero', w.rir && 'RIR ' + w.rir, !lab && recTxt(w.rec) && 'rec ' + recTxt(w.rec)].filter(Boolean).join(' · '))}</span><u>${det ? 'Chiudi' : 'Note e video'}</u></button>
     <button class="pill" data-a="pill" aria-label="Cambia carico">${shown == null ? 'kg' : fmt(shown) + ' kg'}</button></div>
     ${w.note ? `<p class="wk">${esc(w.note)}</p>` : ''}
-    ${det ? `<div class="det">${videoBox(e)}${e.note ? `<p class="note">${esc(e.note)}</p>` : ''}<p>${pr ? `Ultima volta, ${esc(S.programs.find(x => x.id === pr.program_id).title)} W${pr.week}: ${esc(setsText(pr))}` : 'Prima volta con questo esercizio.'}</p>${l?.note ? `<p>Nota: ${esc(l.note)}</p>` : ''}<div class="row"><button class="txt" data-a="addset">+ Serie</button></div></div>` : ''}
-    <div class="chips">${chips}</div>${ed >= 0 && ed < n ? editSet(p, e, ed, nx) : ''}${ss ? `<p class="ss">Superserie con ${esc(short(ss.name))}</p>` : ''}</section>`;
+    ${det ? `<div class="det">${videoBox(e)}${note ? `<p class="note">${esc(note)}</p>` : ''}<p>${pr ? `Ultima volta, ${esc(S.programs.find(x => x.id === pr.program_id).title)} W${pr.week}: ${esc(setsText(pr))}` : 'Prima volta con questo esercizio.'}</p>${l?.note ? `<p>Nota: ${esc(l.note)}</p>` : ''}<div class="row"><button class="txt" data-a="addset">+ Serie</button></div></div>` : ''}
+    <div class="chips">${chips}</div>${ed >= 0 && ed < n ? editSet(p, e, ed, nx) : ''}</section>`;
 }
 function editSet(p, e, k, nx) {
   const v = vals(p, e, k), last = v.done && (nx < 0 ? k === count(p, e) - 1 : k === nx - 1), sec = timed(e);
@@ -205,7 +221,7 @@ function atleti() {
     const n = p ? ss.filter(s => s.program_id === p.id).length : 0, tot = p ? p.weeks * p.data.days.length : 0;
     return `<div class="ath"><button data-a="open" data-v="${a.id}"><span><h3>${esc(a.name)}</h3><small>${p ? esc(p.title) : 'Nessuna scheda attiva'}${last ? ' · ultima seduta ' + date(last) : ''}${a.revoked ? ' · accesso revocato' : ''}</small></span>${p ? `<span style="text-align:right"><small>${n} di ${tot} sedute</small><div class="bar"><i style="width:${Math.min(100, n / tot * 100)}%"></i></div></span>` : ''}</button>${a.code ? `<button data-a="link" data-v="${a.id}" aria-label="Invia il link a ${esc(a.name)}">${canShare ? 'Invia link' : 'Copia link'}</button>` : ''}</div>`;
   }).join('');
-  return top_('Allievi', `${S.athletes.length} ${S.athletes.length === 1 ? 'allievo' : 'allievi'}`) + `<main class="wrap wide"><form id="fnew" class="row"><input id="inew" class="grow" placeholder="Nome del nuovo allievo" aria-label="Nome del nuovo allievo" required maxlength="80"><button class="pri">Aggiungi</button></form><div class="list" style="margin-top:14px">${rows || '<p>Aggiungi il primo allievo o importa un Excel.</p>'}</div>${db.demo ? '<p style="margin-top:24px"><button class="txt" data-a="restart">Ripristina i dati della demo</button></p>' : ''}</main>`;
+  return top_('Allievi', `${S.athletes.length} ${S.athletes.length === 1 ? 'allievo' : 'allievi'}`) + `<main class="wrap wide"><form id="fnew" class="row"><input id="inew" class="grow" placeholder="Nome del nuovo allievo" aria-label="Nome del nuovo allievo" required maxlength="80"><button class="pri">Aggiungi</button></form><div class="list" style="margin-top:14px">${rows || '<p>Aggiungi il primo allievo o importa un Excel.</p>'}</div><div style="margin-top:24px">${themeBtn()}</div>${db.demo ? '<p style="margin-top:12px"><button class="txt" data-a="restart">Ripristina i dati della demo</button></p>' : ''}</main>`;
 }
 function atleta() {
   const a = S.athletes.find(a => a.id === S.aid);
@@ -308,6 +324,7 @@ const nextSort = () => Math.max(-1, ...S.programs.map(p => p.sort)) + 1;
 const invUrl = c => location.href.split('#')[0] + '#' + c;
 async function openEditor(p) { S.draft = structuredClone(p); S.dirty = false; if (!S.lib.length) S.lib = await db.library(); S.openEx = null; await go('editor'); }
 const A = {
+  theme() { setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); render(); },
   async role(b) { if (S.dirty && !await ask('Uscire senza salvare le modifiche alla scheda?', 'Esci senza salvare', true)) return; S.dirty = false; S.draft = null; S.role = b.dataset.v; await loadTrainer(); if (S.role === 'athlete') { const a = S.athletes.find(a => a.id === S.aid) || S.athletes.find(a => S.allP.some(p => p.athlete_id === a.id)); if (a) await openAthlete(a.id); S.view = 'scheda'; } else S.view = 'atleti'; render(); },
   async go(b) { const v = b.dataset.v; if (v === 'atleti') await loadTrainer(); if (v === 'importa' && S.view !== 'importa') { S.impA = S.view === 'atleta' && !b.closest('.nav') ? S.aid : ''; S.imp = null; S.impErr = ''; } await go(v); },
   async logout() { await db.logout(); stopTimer(); S.plan.clear(); S.role = null; S.logs.clear(); S.programs = []; S.view = 'login'; render(); },
