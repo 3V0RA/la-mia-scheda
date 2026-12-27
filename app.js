@@ -99,9 +99,11 @@ function login() {
   <small>Il link apre la tua scheda a chiunque lo abbia: non condividerlo. Se lo perdi, chiedine uno nuovo: lo storico resta.</small></form></main>`;
 }
 
-const themeBtn = () => `<div><button data-a="theme">Passa al tema ${document.documentElement.dataset.theme === 'dark' ? 'chiaro' : 'scuro'}</button></div>`;
-const setTheme = t => { document.documentElement.dataset.theme = t; Store.ls.set('scheda-tema', t); };
-document.documentElement.dataset.theme = Store.ls.get('scheda-tema') === 'dark' ? 'dark' : 'light';
+const TEMI = [['smeraldo', 'Smeraldo', '#0b7257', '#d6f23f'], ['petrolio', 'Petrolio', '#00606f', '#ffb52e'], ['nero', 'Nero fluo', '#0a0a0e', '#ff2bd1']];
+const tema = () => document.documentElement.dataset.theme;
+const themeBtn = () => `<div class="stackv" style="gap:8px"><b>Colori</b><div class="cols">${TEMI.map(([k, n, a, b]) => `<button data-a="theme" data-k="${k}" aria-pressed="${tema() === k}"><i style="--c1:${a};--c2:${b}"></i>${n}</button>`).join('')}</div></div>`;
+const setTheme = k => { const t = TEMI.find(x => x[0] === k) || TEMI[0]; document.documentElement.dataset.theme = t[0]; $('meta[name=theme-color]')?.setAttribute('content', t[2]); };
+setTheme(Store.ls.get('scheda-tema') === 'dark' ? 'nero' : Store.ls.get('scheda-tema'));
 function scheda() {
   const p = P(); if (!p) return top_('Nessuna scheda', 'Il trainer non ha ancora pubblicato la tua scheda.') + '<main></main>';
   const d = p.data.days[S.day], done = ses(p, S.week, d), cur = current(p, d);
@@ -324,7 +326,7 @@ const nextSort = () => Math.max(-1, ...S.programs.map(p => p.sort)) + 1;
 const invUrl = c => location.href.split('#')[0] + '#' + c;
 async function openEditor(p) { S.draft = structuredClone(p); S.dirty = false; if (!S.lib.length) S.lib = await db.library(); S.openEx = null; await go('editor'); }
 const A = {
-  theme() { setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); render(); },
+  theme(b) { setTheme(b.dataset.k); Store.ls.set('scheda-tema', b.dataset.k); render(); },
   async role(b) { if (S.dirty && !await ask('Uscire senza salvare le modifiche alla scheda?', 'Esci senza salvare', true)) return; S.dirty = false; S.draft = null; S.role = b.dataset.v; await loadTrainer(); if (S.role === 'athlete') { const a = S.athletes.find(a => a.id === S.aid) || S.athletes.find(a => S.allP.some(p => p.athlete_id === a.id)); if (a) await openAthlete(a.id); S.view = 'scheda'; } else S.view = 'atleti'; render(); },
   async go(b) { const v = b.dataset.v; if (v === 'atleti') await loadTrainer(); if (v === 'importa' && S.view !== 'importa') { S.impA = S.view === 'atleta' && !b.closest('.nav') ? S.aid : ''; S.imp = null; S.impErr = ''; } await go(v); },
   async logout() { await db.logout(); stopTimer(); S.plan.clear(); S.role = null; S.logs.clear(); S.programs = []; S.view = 'login'; render(); },
