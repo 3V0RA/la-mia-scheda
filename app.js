@@ -99,7 +99,7 @@ function login() {
   <small>Il link apre la tua scheda a chiunque lo abbia: non condividerlo. Se lo perdi, chiedine uno nuovo: lo storico resta.</small></form></main>`;
 }
 
-const TEMI = [['smeraldo', 'Smeraldo', '#0b7257', '#d6f23f'], ['petrolio', 'Petrolio', '#00606f', '#ffb52e'], ['nero', 'Nero fluo', '#0a0a0e', '#ff2bd1']];
+const TEMI = [['petrolio', 'Petrolio', '#00606f', '#ffb52e'], ['nero', 'Nero magenta', '#0a0a0e', '#ff2bd1'], ['nero-arancio', 'Nero arancio', '#0a0a0e', '#ff7a00'], ['nero-lime', 'Nero lime', '#0a0a0e', '#b8ff1f']];
 const tema = () => document.documentElement.dataset.theme;
 const themeBtn = () => `<div class="stackv" style="gap:8px"><b>Colori</b><div class="cols">${TEMI.map(([k, n, a, b]) => `<button data-a="theme" data-k="${k}" aria-pressed="${tema() === k}"><i style="--c1:${a};--c2:${b}"></i>${n}</button>`).join('')}</div></div>`;
 const setTheme = k => { const t = TEMI.find(x => x[0] === k) || TEMI[0]; document.documentElement.dataset.theme = t[0]; $('meta[name=theme-color]')?.setAttribute('content', t[2]); };
