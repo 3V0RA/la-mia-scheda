@@ -87,8 +87,8 @@ function render() {
   document.title = NAME; showClip(); warmClips(); bar(); if (S.view === 'storico' || S.view === 'atleta') drawChart();
 }
 const go = async v => { if (S.dirty && v !== 'editor') { if (!await ask('Ci sono modifiche non salvate alla scheda. Uscire senza salvare?', 'Esci senza salvare', true)) return; S.dirty = false; S.draft = null; } S.view = v; render(); scrollTo(0, 0); };
-const nav = () => { const L = S.role === 'trainer' ? [['atleti', 'Allievi'], ['importa', 'Importa Excel']] : [['scheda', 'Scheda'], ['storico', 'Storico']];
-  return `<nav class="nav" aria-label="Sezioni">${L.map(([v, t]) => `<button data-a="go" data-v="${v}" ${S.view === v || (v === 'atleti' && S.view === 'atleta') ? 'aria-current="page"' : ''}>${t}</button>`).join('')}${db.demo ? '' : '<button data-a="logout" style="margin-left:auto">Esci</button>'}</nav>`; };
+const nav = () => { const who = S.role === 'athlete' && S.athletes.find(a => a.id === S.aid)?.name, L = S.role === 'trainer' ? [['atleti', 'Allievi'], ['importa', 'Importa Excel']] : [['scheda', 'Scheda'], ['storico', 'Storico']];
+  return `<nav class="nav" aria-label="Sezioni">${L.map(([v, t]) => `<button data-a="go" data-v="${v}" ${S.view === v || (v === 'atleti' && S.view === 'atleta') ? 'aria-current="page"' : ''}>${t}</button>`).join('')}${db.demo ? '' : '<button data-a="logout" style="margin-left:auto">Esci</button>'}</nav>${who ? `<p class="who">${esc(who)}</p>` : ''}`; };
 const top_ = (title, sub, extra = '') => `<header class="${S.role === 'trainer' ? 'top' : 'lite'}"><div class="wrap ${S.role === 'trainer' ? 'wide' : ''}">${nav()}<h1 style="margin-top:12px">${esc(title)}</h1><p style="padding-bottom:${extra ? 0 : 20}px">${sub}</p>${extra}</div></header>`;
 
 function login() {
