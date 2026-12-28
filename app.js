@@ -303,11 +303,11 @@ function tones(s) {
 async function awake(on) { try { if (on && !T.wl) { T.wl = await navigator.wakeLock?.request('screen'); T.wl?.addEventListener('release', () => T.wl = null); if (!T.on) awake(false); } else if (!on && T.wl) { await T.wl.release(); T.wl = null; } } catch {} }
 function startTimer(s) { audio(); T.end = Date.now() + s * 1000; T.on = true; T.over = false; clearInterval(T.id); T.id = setInterval(tickT, 250); tones(s); awake(true); bar(); }
 function stopTimer() { clearInterval(T.id); mute(); T.on = T.over = T.full = false; awake(false); bar(); }
-function tickT() { const s = leftS(), v = $('#tv'); if (v) v.textContent = s ? mmss(s) : 'Vai!'; if (!s && !T.over) { T.over = true; clearInterval(T.id); try { navigator.vibrate?.([300, 120, 300, 120, 500]); } catch {} bar(); setTimeout(() => { if (T.over) awake(false); }, 30000); } }
+function tickT() { const s = leftS(), v = $('#tv'); if (v) v.textContent = s ? mmss(s) : 'Vai!'; tb.classList.toggle('ult', s > 0 && s <= 5); if (!s && !T.over) { T.over = true; clearInterval(T.id); try { navigator.vibrate?.([300, 120, 300, 120, 500]); } catch {} bar(); setTimeout(() => { if (T.over) awake(false); }, 30000); } }
 addEventListener('visibilitychange', () => { if (!document.hidden && T.on && !T.over) { awake(true); audio(); tickT(); if (T.on && !T.over) tones(leftS()); } });
 function bar() {
   const p = P(), d = p?.data.days[S.day], here = S.role === 'athlete' && S.view === 'scheda' && d && !ses(p, S.week, d);
-  tb.hidden = !(T.on || here); tb.className = T.on ? (T.over ? 'over' : 'rest') + (T.full ? ' full' : '') : ''; if (tb.hidden) return;
+  tb.hidden = !(T.on || here); tb.className = T.on ? (T.over ? 'over' : leftS() <= 5 ? 'rest ult' : 'rest') + (T.full ? ' full' : '') : ''; if (tb.hidden) return;
   const cur = d && current(p, d), k = cur ? nextSet(p, cur) : -1, v = cur && vals(p, cur, k);
   if (!T.on) { const s = (cur && secs(wk(cur, S.week).rec)) || 90; tb.innerHTML = `<div class="wrap row"><button class="yel grow" data-t="go" data-s="${s}">Recupero ${mmss(s)}</button><button class="pri grow" data-t="done">Concludi seduta</button></div>`; return; }
   const clock = `<b id="tv">${T.over ? 'Vai!' : mmss(leftS())}</b>`, pm = '<button data-t="-15">−15″</button><button data-t="15">+15″</button>', snd = `<button data-t="snd" aria-pressed="${T.sound}">Suono ${T.sound ? 'attivo' : 'spento'}</button>`;

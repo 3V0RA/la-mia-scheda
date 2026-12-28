@@ -94,3 +94,9 @@ input::placeholder{color:var(--dim);opacity:1}
 .cols{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;max-width:420px}.cols button{padding:6px;display:grid;gap:6px;font-size:15px}.cols button i{height:34px;border-radius:5px;background:linear-gradient(100deg,var(--c1) 62%,var(--c2) 62%);border:1px solid var(--line)}.cols [aria-pressed=true]{outline:3px solid var(--act);outline-offset:1px}
 :root[data-theme^=nero] #timer.rest{background:#000;color:var(--acc);border-top:2px solid var(--acc)}:root[data-theme^=nero] #timer.rest .inv{background:var(--acc);color:var(--accink);border-color:var(--acc)}:root[data-theme^=nero] #timer.over{background:var(--acc);color:var(--accink)}:root[data-theme^=nero] #timer.over .inv{background:var(--accink);color:var(--acc);border-color:var(--accink)}
 .who{font:700 22px/1.15 "Barlow Condensed";color:var(--acc);margin:6px 0 2px;opacity:1!important;padding:0!important;overflow-wrap:anywhere}
+/* ultimi 5 secondi: il cronometro lampeggia una volta al secondo invertendo i colori */
+#timer{--g:var(--acc);--f:var(--accink)}:root[data-theme^=nero] #timer{--g:#000;--f:var(--acc)}
+#timer.ult{animation:lam 1s step-end infinite}#timer.ult .inv{animation:lami 1s step-end infinite}
+@keyframes lam{0%{background:var(--f);color:var(--g)}50%{background:var(--g);color:var(--f)}}
+@keyframes lami{0%{background:var(--g);color:var(--f);border-color:var(--g)}50%{background:var(--f);color:var(--g);border-color:var(--f)}}
+@media(prefers-reduced-motion:reduce){#timer.ult,#timer.ult .inv{animation-iteration-count:1;animation-duration:1ms}}
