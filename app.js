@@ -164,7 +164,7 @@ function card(p, d, e, on, lab) {
     <button class="pill" data-a="pill" aria-label="Cambia carico">${shown == null ? 'kg' : fmt(shown) + ' kg'}</button></div>
     ${w.note ? `<p class="wk">${esc(w.note)}</p>` : ''}
     ${det ? `<div class="det">${videoBox(e)}${note ? `<p class="note">${esc(note)}</p>` : ''}<p>${pr ? `Ultima volta, ${esc(S.programs.find(x => x.id === pr.program_id).title)} W${pr.week}: ${esc(setsText(pr))}` : 'Prima volta con questo esercizio.'}</p>${l?.note ? `<p>Nota: ${esc(l.note)}</p>` : ''}<div class="row"><button class="txt" data-a="addset">+ Serie</button></div></div>` : ''}
-    <div class="chips">${chips}</div>${ed >= 0 && ed < n ? editSet(p, e, ed, nx) : ''}</section>`;
+    <div class="chips">${chips}</div>${n > plan(w.sets).n && !l?.sets[n - 1]?.done ? `<div class="row"><button class="txt del" data-a="delset">Togli serie ${n}</button></div>` : ''}${ed >= 0 && ed < n ? editSet(p, e, ed, nx) : ''}</section>`;
 }
 function editSet(p, e, k, nx) {
   const v = vals(p, e, k), last = v.done && (nx < 0 ? k === count(p, e) - 1 : k === nx - 1), sec = timed(e);
@@ -348,6 +348,9 @@ const A = {
   st(b, sec) { const p = P(), e = exOf(sec), k = +b.dataset.k, f = b.dataset.f, v = vals(p, e, k)[f] ?? 0, u = f === 'reps' ? (timed(e) ? 5 : 1) : v > 15 || (v === 15 && +b.dataset.d > 0) ? 2.5 : 1;
     setVal(p, e, k, f, Math.min(9999, Math.max(0, Math.round((v + u * b.dataset.d) * 100) / 100))); keepY(`[data-a=st][data-f=${f}][data-d="${b.dataset.d}"]`); },
   addset(b, sec) { edit(sec.dataset.e, l => l.sets.push({ kg: null, reps: null, done: false })); keepY(); },
+  // toglie solo l'ultima serie aggiunta oltre il programma e non ancora fatta
+  delset(b, sec) { const p = P(), e = exOf(sec), k = count(p, e) - 1; if (k < plan(wk(e, S.week).sets).n || getLog(p, e, S.week)?.sets[k]?.done) return;
+    edit(e.id, l => { l.sets.length = k; }); const m = S.plan.get(planKey(p, e)); if (m) delete m[k]; if (S.ed?.e === e.id && S.ed.k >= k) S.ed = null; keepY(); toast(`Serie ${k + 1} tolta`); },
   async done() { const p = P(), d = p.data.days[S.day], open = d.ex.some(e => !getLog(p, e, S.week)?.sets.some(s => s.done)); if (open && !await ask('Alcuni esercizi non hanno serie segnate. Concludere comunque la seduta?', 'Concludi')) return;
     const s = { program_id: p.id, athlete_id: p.athlete_id, week: S.week, day_id: d.id, done_at: new Date().toISOString() }; S.sessions.set(sesKey(s), s); Promise.resolve(db.putSession(s)).catch(say); S.ed = null; stopTimer(); render(); scrollTo(0, 0); toast('Seduta conclusa'); },
   undone() { const p = P(), s = ses(p, S.week, p.data.days[S.day]); S.sessions.delete(sesKey(s)); Promise.resolve(db.delSession(s)).catch(say); const y = scrollY; render(); scrollTo(0, y); },
