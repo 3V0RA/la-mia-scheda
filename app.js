@@ -28,7 +28,8 @@ function plan(sets) { // "4*8/10", "4x6-8-10-10", "3*30 secondi"
   const n = Math.min(+m[1], 12) || 1, r = m[2].replace(/\(.*|@.*/, '').trim(), parts = r.split('-').map(s => s.trim());
   return { n, reps: parts.length === n && n > 1 ? parts : Array(n).fill(r) };
 }
-const secs = r => { const s = String(r).trim(); let m; if ((m = s.match(/^(\d+)[':](\d{2})"?$/))) return +m[1] * 60 + +m[2]; if ((m = s.match(/^(\d+)\s*'$/))) return +m[1] * 60; m = s.match(/^\d+/); return m ? +m[0] : 0; };
+// recupero: "90" secondi, "2" o "2'" minuti (nei fogli i fondamentali sono in minuti), "1'30", "90/120" prende il primo
+const secs = r => { const s = String(r ?? '').trim().replace(',', '.'); let m; if (/[*x]|kg/i.test(s)) return 0; if ((m = s.match(/^(\d+)[':′](\d{2})["″]?$/))) return +m[1] * 60 + +m[2]; if ((m = s.match(/^(\d+(?:\.\d+)?)\s*(?:['′](?!')|m)/i))) return Math.round(m[1] * 60); m = s.match(/^\d+(?:\.\d+)?/); if (!m) return 0; const n = +m[0]; return Math.round(n <= 10 && !/^[\d.]+\s*(?:''|"|″|s)/i.test(s) ? n * 60 : n); };
 const wk = (e, w) => e.w[w - 1] || e.w[e.w.length - 1] || { sets: '', rir: '', rec: '', note: '' };
 const getLog = (p, e, w) => S.logs.get([p.id, w, e.id].join('|'));
 const order = l => { const p = S.programs.find(p => p.id === l.program_id); return p ? p.sort * 100 + l.week : -1; };
@@ -147,7 +148,7 @@ function blocks(d) {
   const o = []; let n = 0; for (let i = 0; i < d.ex.length;) { let j = i; while (d.ex[j].ss && d.ex[j + 1]) j++; const ex = d.ex.slice(i, j + 1), b = { ex }; if (ex.length > 1) { b.c = n % 4; b.l = (ex[0].note || '').match(LAB)?.[1] || String.fromCharCode(65 + n); n++; } o.push(b); i = j + 1; }
   return o;
 }
-const recTxt = r => r && r !== 'SS' ? r + (/^\d+$/.test(r) ? '″' : '') : '';
+const recTxt = r => !r || r === 'SS' ? '' : /^\d+([.,]\d+)?$/.test(r) ? r + (parseFloat(r) <= 10 ? '′' : '″') : r;
 function blockHtml(p, d, b, cur) {
   if (!b.l) return card(p, d, b.ex[0], b.ex[0] === cur);
   const N = b.ex.map(e => count(p, e)), rec = recTxt(wk(b.ex.at(-1), S.week).rec);
