@@ -252,7 +252,7 @@ function foglio() {
   return top_('Da Google Sheets', esc(a.name)) + `<main class="wrap wide">${body}</main>`;
 }
 function progOf(a, t) { // stessa scheda del foglio; per quelle importate da Excel conta il nome (e l'ordine, se due fogli si chiamano uguale)
-  const by = S.programs.find(p => p.data.src?.id === a.sheet && p.data.src.gid === t.gid); if (by) return by;
+  const same = S.programs.filter(p => p.data.src?.id === a.sheet && p.data.src.gid === t.gid), by = same.find(p => p.active) || same[0]; if (by) return by;
   const nm = x => x.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), ti = nm(t.title); // l'Excel perde caratteri come la barra: "Ottobre/Novembre" era diventato "OttobreNovembre"
   const k = S.fg.tabs.filter(x => nm(x.title) === ti).findIndex(x => x.gid === t.gid), p = S.programs.filter(p => nm(p.title) === ti)[k];
   return p && !p.data.src ? p : undefined;
@@ -320,6 +320,7 @@ tb.onclick = e => { const b = e.target.closest('[data-t]'), v = b?.dataset.t; if
   else startTimer(Math.max(5, leftS() + +v)); };
 
 /* ---------- azioni ---------- */
+async function latest() { await db.refresh?.(); await loadTrainer(); await openAthlete(S.aid); }
 const loadTrainer = async () => { [S.athletes, S.allP, S.allS] = await Promise.all([db.athletes(), db.programs(), db.sessions()]); S.athletes.sort((a, b) => a.name.localeCompare(b.name, 'it')); };
 const dirty = () => { S.dirty = true; };
 const blankEx = n => ({ id: uid(), name: '', video: '', note: '', ss: false, w: Array.from({ length: n }, () => ({ sets: '', rir: '', rec: '', note: '' })) });
@@ -364,7 +365,7 @@ const A = {
   async revoke() { if (!await ask('L\'allievo non potrà più entrare finché non crei un nuovo link. Revocare?', 'Revoca', true)) return; await db.revoke(S.aid); await loadTrainer(); render(); toast('Accesso revocato'); },
   link(b) { const a = S.athletes.find(a => a.id === (b.dataset.v || S.aid)), url = invUrl(a.code); if (canShare && b.dataset.how !== 'copy') return navigator.share({ title: NAME, text: 'Ecco la tua scheda di allenamento. Il link è personale: non inoltrarlo.', url }).catch(e => { if (e.name !== 'AbortError') copy(url); }); return copy(url); },
   relink() { S.relink = !S.relink; render(); },
-  async sync() { const a = S.athletes.find(a => a.id === S.aid); S.fg = { ...await db.foglio(a.id), s: null }; if (!S.fg.tabs.length) throw new Error('Nel Google Sheet non ci sono fogli visibili.'); await go('foglio'); },
+  async sync() { const a = S.athletes.find(a => a.id === S.aid); await latest(); S.fg = { ...await db.foglio(a.id), s: null }; if (!S.fg.tabs.length) throw new Error('Nel Google Sheet non ci sono fogli visibili.'); await go('foglio'); },
   async tab(b) {
     const a = S.athletes.find(a => a.id === S.aid), t = S.fg.tabs.find(t => String(t.gid) === b.dataset.v);
     const [g, lib] = await Promise.all([db.foglio(a.id, t.gid), db.library(), script('vendor/xlsx.js', 'XLSX')]), s = SchedaImport.parseGrid(g, lib);
@@ -372,7 +373,9 @@ const A = {
     const old = progOf(a, t); Object.assign(S.fg, { s, t, old, lib: g.lib, diff: old && SchedaImport.mergeIds(old, s), act: old ? old.active : true }); render(); scrollTo(0, 0);
   },
   async fgok() {
-    const F = S.fg, o = F.old, p = { id: o?.id || uid(), athlete_id: S.aid, title: F.s.title, type: F.s.type, notes: F.s.notes, weeks: F.s.weeks, active: $('#fact').checked, sort: o ? o.sort : nextSort(), data: { days: F.s.days, src: { id: S.athletes.find(a => a.id === S.aid).sheet, gid: F.t.gid } } };
+    const F = S.fg; await latest(); // un altro dispositivo puo' averla pubblicata nel frattempo: mai un doppione, che nasconderebbe i carichi
+    const o = progOf(S.athletes.find(a => a.id === S.aid), F.t); if (o) SchedaImport.mergeIds(o, F.s);
+    const p = { id: o?.id || uid(), athlete_id: S.aid, title: F.s.title, type: F.s.type, notes: F.s.notes, weeks: F.s.weeks, active: $('#fact').checked, sort: o ? o.sort : nextSort(), data: { days: F.s.days, src: { id: S.athletes.find(a => a.id === S.aid).sheet, gid: F.t.gid } } };
     await db.importa([p], [], F.lib); S.lib = []; S.fg = null; await loadTrainer(); await openAthlete(S.aid); await go('atleta'); toast(o ? 'Scheda aggiornata' : 'Scheda pubblicata');
   },
   async delath() { const a = S.athletes.find(a => a.id === S.aid); if (!await ask(`Eliminare ${a.name} con schede, storico e accesso? Non si può annullare.`, 'Elimina', true)) return; await db.deleteAthlete(a.id); S.aid = null; await loadTrainer(); await go('atleti'); },
