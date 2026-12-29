@@ -3,7 +3,7 @@
 @font-face{font-family:"Barlow Condensed";font-weight:600;src:url(vendor/barlow-condensed-latin-600-normal.woff2)format("woff2");font-display:swap}
 @font-face{font-family:"Barlow Condensed";font-weight:700;src:url(vendor/barlow-condensed-latin-700-normal.woff2)format("woff2");font-display:swap}
 /* Versioni di colore, scelte da chi usa l'app: petrolio (di partenza) e tre nere con un colore fluo */
-:root{color-scheme:light;--b:var(--act);--bf:var(--field);--bon:var(--on);--head:var(--field)}
+:root{color-scheme:only light;--b:var(--act);--bf:var(--field);--bon:var(--on);--head:var(--field)}
 :root{--bg:#ecf5f7;--ink:#0c2329;--dim:#4a6067;--line:#c4dbe0;--soft:#dceef1;--field:#00606f;--act:#005a68;--acc:#ffb52e;--accink:#241500;--card:#fff;--on:#fff;--hon:#fff;--bad:#b3261e;}
 .b0{--b:#6a35b8;--bf:#6a35b8;--t:#e8dcfc}
 .b1{--b:#b2362a;--bf:#b2362a;--t:#fedfd9}

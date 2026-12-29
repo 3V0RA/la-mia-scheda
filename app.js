@@ -83,13 +83,13 @@ async function warmClips() {
 
 /* ---------- viste ---------- */
 function render() {
-  const inner = { login, scheda, storico, atleti, atleta, editor, importa, foglio }[S.view] || scheda;
+  const inner = { login, scheda, storico, atleti, atleta, editor, importa, foglio, chi }[S.view] || scheda;
   app.innerHTML = (db.demo ? `<div class="demo"><div class="wrap wide row sp"><span>Demo con dati inventati, salvati solo in questo browser</span><span class="row"><button data-a="role" data-v="athlete" aria-pressed="${S.role === 'athlete'}">Allievo</button><button data-a="role" data-v="trainer" aria-pressed="${S.role === 'trainer'}">Trainer</button></span></div></div>` : '') + inner();
   document.title = NAME; showClip(); warmClips(); bar(); if (S.view === 'storico' || S.view === 'atleta') drawChart();
 }
 const go = async v => { if (S.dirty && v !== 'editor') { if (!await ask('Ci sono modifiche non salvate alla scheda. Uscire senza salvare?', 'Esci senza salvare', true)) return; S.dirty = false; S.draft = null; } S.view = v; render(); scrollTo(0, 0); };
 const nav = () => { const who = S.role === 'athlete' && S.athletes.find(a => a.id === S.aid)?.name, L = S.role === 'trainer' ? [['atleti', 'Allievi'], ['importa', 'Importa Excel']] : [['scheda', 'Scheda'], ['storico', 'Storico']];
-  return `<nav class="nav" aria-label="Sezioni">${L.map(([v, t]) => `<button data-a="go" data-v="${v}" ${S.view === v || (v === 'atleti' && S.view === 'atleta') ? 'aria-current="page"' : ''}>${t}</button>`).join('')}${db.demo ? '' : (db.other() ? `<button data-a="swap" style="margin-left:auto">${S.role === 'trainer' ? 'Mi alleno' : 'Trainer'}</button>` : '') + `<button data-a="logout" ${db.other() ? '' : 'style="margin-left:auto"'}>Esci</button>`}</nav>${who ? `<p class="who">${esc(who)}</p>` : ''}`; };
+  return `<nav class="nav" aria-label="Sezioni">${L.map(([v, t]) => `<button data-a="go" data-v="${v}" ${S.view === v || (v === 'atleti' && S.view === 'atleta') ? 'aria-current="page"' : ''}>${t}</button>`).join('')}${db.demo ? '' : (S.role === 'trainer' || db.other() ? `<button data-a="swap" style="margin-left:auto">${S.role === 'trainer' ? 'Mi alleno' : 'Trainer'}</button><button data-a="logout">Esci</button>` : '<button data-a="logout" style="margin-left:auto">Esci</button>')}</nav>${who ? `<p class="who">${esc(who)}</p>` : ''}`; };
 const top_ = (title, sub, extra = '') => `<header class="${S.role === 'trainer' ? 'top' : 'lite'}"><div class="wrap ${S.role === 'trainer' ? 'wide' : ''}">${nav()}<h1 style="margin-top:12px">${esc(title)}</h1><p style="padding-bottom:${extra ? 0 : 20}px">${sub}</p>${extra}</div></header>`;
 
 function login() {
@@ -257,6 +257,9 @@ function foglio() {
   }
   return top_('Da Google Sheets', esc(a.name)) + `<main class="wrap wide">${body}</main>`;
 }
+function chi() { // il trainer sceglie qual e' la propria scheda: da li' in poi "Mi alleno" la apre direttamente
+  return top_('Mi alleno', 'Quale scheda è la tua? Lo chiedo solo la prima volta su questo dispositivo.') + `<main class="wrap wide"><div class="list">${S.athletes.filter(a => a.code).map(a => `<button data-a="swap" data-v="${a.id}"><span><h3>${esc(a.name)}</h3><small>${esc(S.allP.find(p => p.athlete_id === a.id && p.active)?.title || 'Nessuna scheda attiva')}</small></span></button>`).join('')}</div><p><small>Scegli solo la tua: le serie che segni finiscono nello storico di quella persona. Se sbagli, dalla scheda premi Esci: torni qui da trainer e puoi scegliere di nuovo.</small></p></main>`;
+}
 function progOf(a, t) { // stessa scheda del foglio; per quelle importate da Excel conta il nome (e l'ordine, se due fogli si chiamano uguale)
   const same = S.programs.filter(p => p.data.src?.id === a.sheet && p.data.src.gid === t.gid), by = same.find(p => p.active) || same[0]; if (by) return by;
   const nm = x => x.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), ti = nm(t.title); // l'Excel perde caratteri come la barra: "Ottobre/Novembre" era diventato "OttobreNovembre"
@@ -337,10 +340,11 @@ const A = {
   theme(b) { setTheme(b.dataset.k); Store.ls.set('scheda-tema', b.dataset.k); render(); },
   async role(b) { if (S.dirty && !await ask('Uscire senza salvare le modifiche alla scheda?', 'Esci senza salvare', true)) return; S.dirty = false; S.draft = null; S.role = b.dataset.v; await loadTrainer(); if (S.role === 'athlete') { const a = S.athletes.find(a => a.id === S.aid) || S.athletes.find(a => S.allP.some(p => p.athlete_id === a.id)); if (a) await openAthlete(a.id); S.view = 'scheda'; } else S.view = 'atleti'; render(); },
   async go(b) { const v = b.dataset.v; if (v === 'atleti') await loadTrainer(); if (v === 'importa' && S.view !== 'importa') { S.impA = S.view === 'atleta' && !b.closest('.nav') ? S.aid : ''; S.imp = null; S.impErr = ''; } await go(v); },
-  async swap() { if (S.dirty && !await ask('Uscire senza salvare le modifiche alla scheda?', 'Esci senza salvare', true)) return; await db.swap(); S.dirty = false; S.draft = null; stopTimer(); S.plan.clear(); S.aid = null; await start(); scrollTo(0, 0); },
+  async swap(b) { const c = b.dataset.v && S.athletes.find(a => a.id === b.dataset.v).code; if (S.dirty && !await ask('Uscire senza salvare le modifiche alla scheda?', 'Esci senza salvare', true)) return;
+    if (!c && !db.other()) { S.dirty = false; S.draft = null; return go('chi'); } if (c) await db.enter(c); else await db.swap(); S.dirty = false; S.draft = null; stopTimer(); S.plan.clear(); S.aid = null; await start(); scrollTo(0, 0); },
   tl() { S.tl = !S.tl; render(); $(S.tl ? '#luser' : '#icode')?.focus(); },
   async logoutall() { if (!await ask('Uscire da tutti i dispositivi collegati come trainer, compreso questo? Per rientrare servono nome utente e password. I link degli allievi restano validi.', 'Esci da tutti', true)) return; await db.logoutAll(); S.role = null; S.programs = []; S.logs.clear(); S.view = 'login'; S.tl = true; render(); toast('Usciti da tutti i dispositivi'); },
-  async logout() { S.tl = S.role === 'trainer'; await db.logout(); stopTimer(); S.plan.clear(); S.role = null; S.logs.clear(); S.programs = []; S.view = 'login'; render(); },
+  async logout() { S.tl = S.role === 'trainer'; const back = await db.logout(); stopTimer(); S.plan.clear(); if (back) { S.aid = null; return start(); } S.role = null; S.logs.clear(); S.programs = []; S.view = 'login'; render(); },
   week(b) { S.week = +b.dataset.v; S.ed = null; keepY(); }, day(b) { S.day = +b.dataset.v; S.ed = S.det = null; S.pick = false; render(); scrollTo(0, 0); },
   pick() { S.pick = !S.pick; keepY(); },
   det(b, sec) { S.det = S.det === sec.dataset.e ? null : sec.dataset.e; keepY(); },

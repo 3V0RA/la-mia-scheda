@@ -173,7 +173,7 @@ function Drive(cfg) {
       if (!M) { M = ls.get(K.cache); if (M) refresh(); else try { await load(); } catch (e) { if (e.code === 'NOAUTH') { forget(); return null; } throw e; } }
       flush(); return { role: M.role, athlete: M.athlete };
     },
-    async logout() { await flush(); if (this.pending()) throw err('Ci sono registrazioni non ancora inviate. Riconnettiti e riprova.'); if (!isAth()) await call('esci').catch(() => {}); forget(); },
+    async logout() { await flush(); if (this.pending()) throw err('Ci sono registrazioni non ancora inviate. Riconnettiti e riprova.'); if (isAth() && both().trainer) { const c = code; await this.enter(both().trainer); drop(c); return true; } if (!isAth()) await call('esci').catch(() => {}); forget(); },
     async logoutAll() { await call('esciTutti'); forget(); },
     async login(user, pass) { const c = (await call('login', { user, pass })).code; await this.enter(c); },
     other: () => both()[otherRole()] ? otherRole() : '',
