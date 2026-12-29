@@ -31,6 +31,16 @@ function plan(sets) { // "4*8/10", "4x6-8-10-10", "3*30 secondi"
 // recupero: "90" secondi, "2" o "2'" minuti (nei fogli i fondamentali sono in minuti), "1'30", "90/120" prende il primo
 const secs = r => { const s = String(r ?? '').trim().replace(',', '.'); let m; if (/[*x]|kg/i.test(s)) return 0; if ((m = s.match(/^(\d+)[':′](\d{2})["″]?$/))) return +m[1] * 60 + +m[2]; if ((m = s.match(/^(\d+(?:\.\d+)?)\s*(?:['′](?!')|m)/i))) return Math.round(m[1] * 60); m = s.match(/^\d+(?:\.\d+)?/); if (!m) return 0; const n = +m[0]; return Math.round(n <= 10 && !/^[\d.]+\s*(?:''|"|″|s)/i.test(s) ? n * 60 : n); };
 const wk = (e, w) => e.w[w - 1] || e.w[e.w.length - 1] || { sets: '', rir: '', rec: '', note: '' };
+// carichi programmati della settimana: "90" vale per tutte le serie, "92,5 90 90" serie per serie
+const kgs = w => String(w.kg ?? '').split(/[\s;/]+/).map(x => x.replace(',', '.').replace(/kg/i, '')).filter(x => /^\d+(\.\d+)?$/.test(x)).map(Number);
+const kgAt = (w, k) => { const t = kgs(w); return t.length ? t[Math.min(k, t.length - 1)] : null; };
+const kgTxt = w => { const t = kgs(w); return !t.length ? '' : (t.every(x => x === t[0]) ? fmt(t[0]) : t.map(fmt).join('-')) + ' kg'; };
+// fondamentali: le alzate di base e gli esercizi singoli con almeno 2 minuti di recupero
+const BASE = /^(panca piana (con )?bilanciere|(back |front )?squat( (con )?bilanciere)?$|stacco (da terra|sumo|classico)|military press)/i;
+const main_ = (e, lab) => BASE.test(short(e.name)) || !lab && !e.ss && e.w.some(w => secs(w.rec) >= 120);
+// com'e' andata: sta nella nota del registro, leggibile anche nel foglio archivio ("RIR 2, dolore 4/10, testo")
+function fbOf(note) { let t = note || '', m; const o = { rir: '', pain: null, text: '' }; if ((m = t.match(/^RIR (\d\+?)(?:, |$)/))) { o.rir = m[1]; t = t.slice(m[0].length); } if ((m = t.match(/^(?:dolore (\d+)\/10|nessun dolore)(?:, |$)/))) { o.pain = +(m[1] || 0); t = t.slice(m[0].length); } o.text = t; return o; }
+const fbTxt = o => [o.rir && 'RIR ' + o.rir, o.pain === null ? '' : o.pain ? `dolore ${o.pain}/10` : 'nessun dolore', o.text.trim()].filter(Boolean).join(', ');
 const getLog = (p, e, w) => S.logs.get([p.id, w, e.id].join('|'));
 const order = l => { const p = S.programs.find(p => p.id === l.program_id); return p ? p.sort * 100 + l.week : -1; };
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -83,13 +93,13 @@ async function warmClips() {
 
 /* ---------- viste ---------- */
 function render() {
-  const inner = { login, scheda, storico, atleti, atleta, editor, importa, foglio, chi }[S.view] || scheda;
+  const inner = { login, scheda, storico, atleti, atleta, editor, importa, foglio, chi, riepilogo }[S.view] || scheda;
   app.innerHTML = (db.demo ? `<div class="demo"><div class="wrap wide row sp"><span>Demo con dati inventati, salvati solo in questo browser</span><span class="row"><button data-a="role" data-v="athlete" aria-pressed="${S.role === 'athlete'}">Allievo</button><button data-a="role" data-v="trainer" aria-pressed="${S.role === 'trainer'}">Trainer</button></span></div></div>` : '') + inner();
   document.title = NAME; showClip(); warmClips(); bar(); if (S.view === 'storico' || S.view === 'atleta') drawChart();
 }
 const go = async v => { if (S.dirty && v !== 'editor') { if (!await ask('Ci sono modifiche non salvate alla scheda. Uscire senza salvare?', 'Esci senza salvare', true)) return; S.dirty = false; S.draft = null; } S.view = v; render(); scrollTo(0, 0); };
 const nav = () => { const who = S.role === 'athlete' && S.athletes.find(a => a.id === S.aid)?.name, L = S.role === 'trainer' ? [['atleti', 'Allievi'], ['importa', 'Importa Excel']] : [['scheda', 'Scheda'], ['storico', 'Storico']];
-  return `<nav class="nav" aria-label="Sezioni">${L.map(([v, t]) => `<button data-a="go" data-v="${v}" ${S.view === v || (v === 'atleti' && S.view === 'atleta') ? 'aria-current="page"' : ''}>${t}</button>`).join('')}${db.demo ? '' : (S.role === 'trainer' || db.other() ? `<button data-a="swap" style="margin-left:auto">${S.role === 'trainer' ? 'Mi alleno' : 'Trainer'}</button><button data-a="logout">Esci</button>` : '<button data-a="logout" style="margin-left:auto">Esci</button>')}</nav>${who ? `<p class="who">${esc(who)}</p>` : ''}`; };
+  return `<nav class="nav" aria-label="Sezioni">${L.map(([v, t]) => `<button data-a="go" data-v="${v}" ${S.view === v || (v === 'atleti' && /^(atleta|riepilogo|foglio)$/.test(S.view)) ? 'aria-current="page"' : ''}>${t}</button>`).join('')}${db.demo ? '' : (S.role === 'trainer' || db.other() ? `<button data-a="swap" style="margin-left:auto">${S.role === 'trainer' ? 'Mi alleno' : 'Trainer'}</button><button data-a="logout">Esci</button>` : '<button data-a="logout" style="margin-left:auto">Esci</button>')}</nav>${who ? `<p class="who">${esc(who)}</p>` : ''}`; };
 const top_ = (title, sub, extra = '') => `<header class="${S.role === 'trainer' ? 'top' : 'lite'}"><div class="wrap ${S.role === 'trainer' ? 'wide' : ''}">${nav()}<h1 style="margin-top:12px">${esc(title)}</h1><p style="padding-bottom:${extra ? 0 : 20}px">${sub}</p>${extra}</div></header>`;
 
 function login() {
@@ -121,7 +131,7 @@ function scheda() {
     <main class="wrap">${p.notes ? `<details><summary>Note del trainer</summary><p class="note">${esc(p.notes)}</p></details>` : ''}
     ${done ? `<div class="box row sp" style="margin-bottom:12px"><b>Seduta conclusa${done.done_at ? ' il ' + date(done.done_at) : ''}</b><button data-a="undone">Riapri</button></div>` : ''}
     ${blocks(d).map(b => blockHtml(p, d, b, done ? null : cur)).join('')}
-    ${d.note ? `<p class="box note" style="margin-top:20px">${esc(d.note)}</p>` : ''}</main>`;
+    ${d.note ? `<p class="box note" style="margin-top:20px">${esc(d.note)}</p>` : ''}${!done && cur ? '<div class="row" style="justify-content:center;margin-top:20px"><button class="txt" data-a="done">Concludi la seduta prima della fine</button></div>' : ''}</main>`;
 }
 /* ---- serie: ordine obbligato, carico e ripetizioni modificabili una per una ---- */
 const planKey = (p, e) => [p.id, S.week, e.id].join('|');
@@ -132,7 +142,10 @@ const timed = e => /sec|"|″/i.test(plan(wk(e, S.week).sets).reps[0] || '');
 function vals(p, e, k) {
   const l = getLog(p, e, S.week), s = l?.sets[k]; if (s?.done) return { kg: s.kg, reps: s.reps, done: true };
   const own = S.plan.get(planKey(p, e)) || {}, pr = prior(e, p, S.week), ps = pr?.sets[k] || pr?.sets.at(-1);
-  let kg = own[k]?.kg ?? s?.kg; for (let j = k - 1; kg == null && j >= 0; j--) kg = l?.sets[j]?.kg ?? own[j]?.kg;
+  let kg = own[k]?.kg ?? s?.kg;
+  const w_ = wk(e, S.week), goal = kgAt(w_, k); // se due serie hanno lo stesso programmato, la seconda segue quello che hai davvero caricato nella prima
+  if (kg == null && goal !== null) kg = k && kgAt(w_, k - 1) === goal ? vals(p, e, k - 1).kg : goal;
+  for (let j = k - 1; kg == null && j >= 0; j--) kg = l?.sets[j]?.kg ?? own[j]?.kg;
   const t = plan(wk(e, S.week).sets).reps[k] || plan(wk(e, S.week).sets).reps.at(-1) || '', m = t.match(/^(\d+)(?:\s*\/\s*(\d+))?/); let reps = own[k]?.reps ?? s?.reps;
   if (reps == null) reps = !m ? ps?.reps ?? null : m[2] && ps?.reps >= +m[1] && ps.reps <= +m[2] ? ps.reps : +m[1];
   return { kg: kg ?? ps?.kg ?? null, reps, target: t, done: false };
@@ -169,14 +182,20 @@ function card(p, d, e, on, lab) {
   return `<section class="ex ${on ? 'on' : ''} ${nx < 0 ? 'fin' : ''}" data-e="${e.id}"><div class="exh"><button class="name" data-a="det" aria-expanded="${det}">${g || lab ? `<span class="tag">${lab ? `<b>${lab}</b>` : ''}${g ? `<em style="--g:${COL[g]}">${cap(g)}</em>` : ''}</span>` : ''}<h3>${esc(short(e.name))}</h3><span>${esc([w.sets || 'Libero', w.rir && 'RIR ' + w.rir, !lab && recTxt(w.rec) && 'rec ' + recTxt(w.rec)].filter(Boolean).join(' · '))}</span><u>${det ? 'Chiudi' : 'Note e video'}</u></button>
     <button class="pill" data-a="pill" aria-label="Cambia carico">${shown == null ? 'kg' : fmt(shown) + ' kg'}</button></div>
     ${w.note ? `<p class="wk">${esc(w.note)}</p>` : ''}
-    ${det ? `<div class="det">${videoBox(e)}${note ? `<p class="note">${esc(note)}</p>` : ''}<p>${pr ? `Ultima volta, ${esc(S.programs.find(x => x.id === pr.program_id).title)} W${pr.week}: ${esc(setsText(pr))}` : 'Prima volta con questo esercizio.'}</p>${l?.note ? `<p>Nota: ${esc(l.note)}</p>` : ''}<div class="row"><button class="txt" data-a="addset">+ Serie</button></div></div>` : ''}
-    <div class="chips">${chips}</div>${n > plan(w.sets).n && !l?.sets[n - 1]?.done ? `<div class="row"><button class="txt del" data-a="delset">Togli serie ${n}</button></div>` : ''}${ed >= 0 && ed < n ? editSet(p, e, ed, nx) : ''}</section>`;
+    ${det ? `<div class="det">${videoBox(e)}${note ? `<p class="note">${esc(note)}</p>` : ''}${kgTxt(w) ? `<p>Programmato: ${esc(kgTxt(w))}</p>` : ''}<p>${pr ? `Ultima volta, ${esc(S.programs.find(x => x.id === pr.program_id).title)} W${pr.week}: ${esc(setsText(pr))}` : 'Prima volta con questo esercizio.'}</p>${l?.note && !main_(e, lab) ? `<p>Nota: ${esc(l.note)}</p>` : ''}<div class="row"><button class="txt" data-a="addset">+ Serie</button></div></div>` : ''}
+    <div class="chips">${chips}</div>${n > plan(w.sets).n && !l?.sets[n - 1]?.done ? `<div class="row"><button class="txt del" data-a="delset">Togli serie ${n}</button></div>` : ''}${ed >= 0 && ed < n ? editSet(p, e, ed, nx) : ''}${main_(e, lab) && l?.sets.some(x => x.done) && (nx < 0 || det) ? feel(l) : ''}</section>`;
+}
+function feel(l) { // solo fondamentali, facoltativo
+  const f = fbOf(l.note), B = (k, v, t, on, a) => `<button data-a="fb" data-k="${k}" data-v="${v}" aria-pressed="${on}" aria-label="${a}">${t}</button>`, si = f.pain > 0 || S.pain === l.ex_id;
+  return `<div class="feel"><p><b>Com'è andata?</b> Facoltativo</p><div class="fr"><span>RIR</span>${['0', '1', '2', '3', '4+'].map(v => B('rir', v, v, f.rir === v, 'RIR ' + v)).join('')}</div>
+    <div class="fr"><span>Dolore</span>${B('no', 0, 'No', f.pain === 0 && !si, 'Nessun dolore')}${B('si', 1, 'Sì', si, 'Sento dolore')}</div>${si ? `<div class="fp" role="group" aria-label="Quanto dolore, da 1 a 10">${Array.from({ length: 10 }, (_, i) => B('pain', i + 1, i + 1, f.pain === i + 1, 'Dolore ' + (i + 1) + ' su 10')).join('')}</div>${f.pain > 3 ? '<p class="warn">Sopra 3 su 10: fermati e avvisa il trainer.</p>' : ''}` : ''}
+    <label>Nota per il trainer<input data-fb="1" maxlength="300" value="${esc(f.text)}" placeholder="Per esempio: ultima serie sporca"></label></div>`;
 }
 function editSet(p, e, k, nx) {
   const v = vals(p, e, k), last = v.done && (nx < 0 ? k === count(p, e) - 1 : k === nx - 1), sec = timed(e);
   const step = (f, val, unit, t, a) => `<div class="step"><button data-a="st" data-f="${f}" data-d="-1" data-k="${k}" aria-label="Meno ${t}">−</button><label><input id="in-${f}" data-f="${f}" data-k="${k}" inputmode="${f === 'kg' ? 'decimal' : 'numeric'}" autocomplete="off" aria-label="${a}" value="${fmt(val)}" placeholder="–"><span>${unit}</span></label><button data-a="st" data-f="${f}" data-d="1" data-k="${k}" aria-label="Più ${t}">+</button></div>`;
   return `<div class="edit"><p><b>Serie ${k + 1}</b> ${v.done ? 'fatta. Correggi se serve:' : 'da fare'}</p>${step('kg', v.kg, 'kg', 'carico', 'Carico serie ' + (k + 1))}${step('reps', v.reps, sec ? 'secondi' : 'rip', sec ? 'secondi' : 'ripetizioni', 'Ripetizioni serie ' + (k + 1))}
-    <div class="row sp">${v.done ? `${last ? '<button class="txt del" data-a="undo" data-k="' + k + '">Annulla serie</button>' : '<span></span>'}<button data-a="closeed">Va bene</button>` : k === nx ? `<button class="pri grow" data-a="chip" data-k="${k}">Serie ${k + 1} fatta</button><button data-a="closeed">Chiudi</button>` : `<small>Il carico vale anche per le serie dopo.</small><button data-a="closeed">Chiudi</button>`}</div></div>`;
+    <div class="row sp">${v.done ? `${last ? '<button class="txt del" data-a="undo" data-k="' + k + '">Annulla serie</button>' : '<span></span>'}<button data-a="closeed">Va bene</button>` : k === nx ? `<button class="pri grow" data-a="chip" data-k="${k}">Serie ${k + 1} fatta</button><button data-a="closeed">Chiudi</button>` : `${kgAt(wk(e, S.week), k + 1) === kgAt(wk(e, S.week), k) ? '<small>Il carico vale anche per le serie dopo.</small>' : '<span></span>'}<button data-a="closeed">Chiudi</button>`}</div></div>`;
 }
 const setsText = l => { const v = l.sets.filter(s => s.kg !== null || s.reps !== null).map(s => s.kg !== null ? fmt(s.kg) + (s.reps !== null ? '×' + s.reps : ' kg') : s.reps + ' rip');
   const o = []; v.forEach(x => { const t = o.at(-1); t && t[0] === x ? t[1]++ : o.push([x, 1]); }); return o.map(([x, n]) => n > 1 ? `${n} serie da ${x}` : x).join(', ') || l.note || '–'; };
@@ -225,10 +244,11 @@ let rw; addEventListener('resize', () => { clearTimeout(rw); rw = setTimeout(dra
 /* ---------- trainer ---------- */
 const canShare = !!navigator.share && matchMedia('(pointer:coarse)').matches;
 function atleti() {
-  const rows = S.athletes.map(a => {
+  const last_ = new Map(); (db.alerts?.() || []).forEach(x => { const k = x.athlete_id + '|' + x.ex_name, o = last_.get(k); if (!o || o.at < x.at) last_.set(k, x); });
+  const rows = S.athletes.map(a => { const dol = [...last_.values()].filter(x => x.athlete_id === a.id && x.pain > 3);
     const p = S.allP.filter(p => p.athlete_id === a.id).find(p => p.active), ss = S.allS.filter(s => s.athlete_id === a.id), last = ss.map(s => s.done_at || '').sort().at(-1);
     const n = p ? ss.filter(s => s.program_id === p.id).length : 0, tot = p ? p.weeks * p.data.days.length : 0;
-    return `<div class="ath"><button data-a="open" data-v="${a.id}"><span><h3>${esc(a.name)}</h3><small>${p ? esc(p.title) : 'Nessuna scheda attiva'}${last ? ' · ultima seduta ' + date(last) : ''}${a.revoked ? ' · accesso revocato' : ''}</small></span>${p ? `<span style="text-align:right"><small>${n} di ${tot} sedute</small><div class="bar"><i style="width:${Math.min(100, n / tot * 100)}%"></i></div></span>` : ''}</button>${a.code ? `<button data-a="link" data-v="${a.id}" aria-label="Invia il link a ${esc(a.name)}">${canShare ? 'Invia link' : 'Copia link'}</button>` : ''}</div>`;
+    return `<div class="ath"><button data-a="open" data-v="${a.id}"><span><h3>${esc(a.name)}</h3><small>${p ? esc(p.title) : 'Nessuna scheda attiva'}${last ? ' · ultima seduta ' + date(last) : ''}${a.revoked ? ' · accesso revocato' : ''}</small>${dol.map(x => `<small class="dol">Dolore ${x.pain}/10 su ${esc(x.ex_name)}, ${date(x.at)}</small>`).join('')}</span>${p ? `<span style="text-align:right"><small>${n} di ${tot} sedute</small><div class="bar"><i style="width:${Math.min(100, n / tot * 100)}%"></i></div></span>` : ''}</button>${a.code ? `<button data-a="link" data-v="${a.id}" aria-label="Invia il link a ${esc(a.name)}">${canShare ? 'Invia link' : 'Copia link'}</button>` : ''}</div>`;
   }).join('');
   return top_('Allievi', `${S.athletes.length} ${S.athletes.length === 1 ? 'allievo' : 'allievi'}`) + `<main class="wrap wide"><form id="fnew" class="row"><input id="inew" class="grow" placeholder="Nome del nuovo allievo" aria-label="Nome del nuovo allievo" required maxlength="80"><button class="pri">Aggiungi</button></form><div class="list" style="margin-top:14px">${rows || '<p>Aggiungi il primo allievo o importa un Excel.</p>'}</div><div style="margin-top:24px">${themeBtn()}</div>${db.demo ? '' : '<div style="margin-top:24px"><button class="txt del" data-a="logoutall">Esci da tutti i dispositivi</button></div>'}${db.demo ? '<p style="margin-top:12px"><button class="txt" data-a="restart">Ripristina i dati della demo</button></p>' : ''}</main>`;
 }
@@ -239,7 +259,7 @@ function atleta() {
   <section><div class="row sp"><h2>Schede</h2><span class="row"><button data-a="new">Nuova nell'app</button><button data-a="go" data-v="importa">Importa Excel</button></span></div>
   ${a.sheet && !S.relink ? `<div class="box row sp" style="margin:12px 0"><span class="grow"><b>Google Sheet collegato</b><br><a href="https://docs.google.com/spreadsheets/d/${esc(a.sheet)}/edit" target="_blank" rel="noopener">Apri e scrivi la scheda</a> <button class="txt" data-a="relink">Cambia</button></span><button class="pri" data-a="sync">Aggiorna da Google Sheets</button></div>`
     : db.demo ? '' : `<form id="fsheet" class="box stackv" style="margin:12px 0"><label>Google Sheet di questo allievo<input id="isheet" required placeholder="Incolla il link del foglio" autocomplete="off"></label><div class="row"><button class="pri">Collega</button>${a.sheet ? '<button type="button" class="txt" data-a="relink">Annulla</button>' : ''}<small class="grow">Scrivi le schede lì, poi le porti nell'app con un tocco.</small></div></form>`}<div class="list">${pr || '<p>Nessuna scheda.</p>'}</div></section>
-  <section><h2 style="margin-bottom:12px">Progressi</h2>${histBody()}</section>
+  <section><div class="row sp" style="margin-bottom:12px"><h2>Progressi</h2>${S.programs.length ? '<button data-a="sum">Riepilogo settimana</button>' : ''}</div>${histBody()}</section>
   <section class="box stackv"><h2>Accesso</h2>${a.code ? `<p>Questo link apre direttamente la sua scheda, senza codici né password. Mandalo solo a ${esc(a.name)}.</p><p class="plink">${esc(invUrl(a.code))}</p><div class="row">${canShare ? '<button class="pri" data-a="link">Invia link</button><button data-a="link" data-how="copy">Copia</button>' : '<button class="pri" data-a="link">Copia link</button>'}<button class="txt" data-a="invite">Sostituisci link</button><button class="txt del" data-a="revoke">Revoca accesso</button></div>` : '<p>L\'accesso è chiuso. Schede e storico sono conservati.</p><div><button class="pri" data-a="invite">Crea un nuovo link</button></div>'}</section>
   <div><button class="txt del" data-a="delath">Elimina allievo e tutti i suoi dati</button></div></div></main>`;
 }
@@ -251,11 +271,40 @@ function foglio() {
     body = `<div class="stackv"><div class="box stackv" style="gap:6px"><h2>${esc(s.title)}</h2>${F.old ? (D.added.length + D.removed.length + D.changed.length ? L('Aggiunti', D.added) + L('Tolti', D.removed) + L('Modificati', D.changed) : '<p>Nessuna differenza negli esercizi.</p>') + '<p><small>I carichi già registrati restano.</small></p>' : `<p>Nuovo blocco: ${s.days.length} giorni, ${s.days.reduce((n, d) => n + d.ex.length, 0)} esercizi.</p>`}</div>
     ${s.warnings.length || nov.length ? `<div><h3>Da verificare</h3>${s.warnings.map(w => `<p>${esc(w)}</p>`).join('')}${nov.length ? `<p>Senza video: ${esc(nov.join(', '))}</p>` : ''}</div>` : ''}
     ${s.notes ? `<details><summary>Note visibili all'allievo</summary><p class="note">${esc(s.notes)}</p></details>` : ''}
-    ${s.days.map(d => `<div><h3>${esc(d.name)}${d.sub ? ' · ' + esc(d.sub) : ''}</h3>${d.ex.map(e => `<p>${esc(short(e.name))} <small>${esc([...new Set(e.w.map(w => w.sets))].join(' → ') || 'senza serie')}${e.ss ? ' + superserie' : ''}</small></p>`).join('')}</div>`).join('')}
+    ${s.days.map(d => `<div><h3>${esc(d.name)}${d.sub ? ' · ' + esc(d.sub) : ''}</h3>${d.ex.map(e => `<p>${esc(short(e.name))} <small>${esc([...new Set(e.w.map(w => w.sets))].join(' → ') || 'senza serie')}${e.ss ? ' + superserie' : ''}${e.w.some(w => w.kg) ? ' · carichi ' + (e.w.every(w => w.kg) ? 'per ogni settimana' : e.w.map((w, i) => w.kg ? 'W' + (i + 1) : '').filter(Boolean).join(', ')) : ''}</small></p>`).join('')}</div>`).join('')}
     <label class="row"><input type="checkbox" id="fact" ${F.act ? 'checked' : ''}> Scheda attiva: è quella che l'allievo vede</label>
     <div class="row"><button class="pri" data-a="fgok">${F.old ? 'Aggiorna la scheda' : 'Pubblica la scheda'}</button><button data-a="sync">Altro foglio</button><button class="txt" data-a="go" data-v="atleta">Annulla</button></div></div>`;
   }
   return top_('Da Google Sheets', esc(a.name)) + `<main class="wrap wide">${body}</main>`;
+}
+// programmato e fatto, una settimana alla volta
+function weekSum(p, w) {
+  return p.data.days.map(d => {
+    const ex = d.ex.map(e => {
+      const x = wk(e, w), l = getLog(p, e, w), pl = plan(x.sets), ok = l ? l.sets.map((s, k) => ({ ...s, k })).filter(s => s.done) : [], fl = [];
+      if (ok.length) {
+        if (ok.length < pl.n) fl.push([1, `${ok.length} serie su ${pl.n}`]); else if (ok.length > pl.n && x.sets) fl.push([0, `${ok.length - pl.n} serie in più`]);
+        const R = ok.map(s => { const m = String(pl.reps[Math.min(s.k, pl.reps.length - 1)] || '').match(/^(\d+)(?:\s*\/\s*(\d+))?/); return m && s.reps !== null ? [s.reps, +m[1], +m[2] || 0] : null; }).filter(Boolean), giu = R.filter(r => r[0] < r[1]).length;
+        if (giu) fl.push([1, `${giu} serie sotto ${/\//.test(pl.reps[0]) ? 'il range' : 'le ripetizioni previste'}`]); else if (R.length >= pl.n && R.every(r => r[2] && r[0] >= r[2])) fl.push([0, 'tetto del range raggiunto']);
+        const K = ok.map(s => [s.kg, kgAt(x, s.k)]).filter(k => k[0] !== null && k[1] !== null), su = K.some(k => k[0] > k[1]), sotto = K.some(k => k[0] < k[1]);
+        if (su || sotto) fl.push([sotto ? 1 : 0, 'carico ' + (su && sotto ? 'diverso dal' : su ? 'sopra il' : 'sotto il') + ' programmato']);
+      }
+      const f = fbOf(l?.note); if (f.pain > 3) fl.push([1, `dolore ${f.pain}/10`]);
+      return { name: short(e.name), plan: [x.sets, kgTxt(x) && 'a ' + kgTxt(x)].filter(Boolean).join(' ') || 'libero', done: ok.length ? setsText({ ...l, sets: ok }) : '', fl, note: l?.note || '' };
+    });
+    const s = ses(p, w, d); return { name: [d.name, d.sub].filter(Boolean).join(' '), at: s?.done_at, any: ex.some(e => e.done), ex };
+  });
+}
+const sumP = () => S.programs.find(p => p.id === S.sum.pid);
+function riepilogo() {
+  const p = sumP(), a = S.athletes.find(a => a.id === S.aid), D = weekSum(p, S.sum.w), n = D.filter(d => d.at).length;
+  return top_('Riepilogo', esc(`${a.name}, ${p.title}`)) + `<main class="wrap wide"><div class="weeks" style="margin-bottom:14px">${Array.from({ length: p.weeks }, (_, i) => `<button data-a="sumw" data-v="${i + 1}" aria-pressed="${S.sum.w === i + 1}">W${i + 1}</button>`).join('')}</div>
+    <div class="row sp"><p>${n} ${n === 1 ? 'seduta conclusa' : 'sedute concluse'} su ${D.length}</p><span class="row"><button data-a="go" data-v="atleta">Indietro</button><button class="pri" data-a="sumcopy" ${D.some(d => d.any) ? '' : 'disabled'}>Copia riepilogo</button></span></div>
+    ${D.map(d => `<section style="margin-top:24px"><h2>${esc(d.name)}${d.at ? ` <small>${date(d.at)}</small>` : ''}</h2>${!d.any ? '<p>Non ancora fatta.</p>' : `<div class="sum">${d.ex.map(e => `<div><h3>${esc(e.name)}</h3><p><small>Programmato</small> ${esc(e.plan)}</p><p><small>Fatto</small> ${esc(e.done || 'niente')}</p>${e.fl.length ? `<p class="fl">${e.fl.map(f => `<span class="${f[0] ? 'bad' : ''}">${esc(f[1])}</span>`).join('')}</p>` : ''}${e.note ? `<p>${esc(e.note)}</p>` : ''}</div>`).join('')}</div>`}</section>`).join('')}</main>`;
+}
+function sumText() {
+  const p = sumP(), a = S.athletes.find(a => a.id === S.aid), D = weekSum(p, S.sum.w);
+  return [`${a.name}, ${p.title}, settimana ${S.sum.w} di ${p.weeks}. Sedute concluse: ${D.filter(d => d.at).length} su ${D.length}.`, ...D.map(d => `\n${d.name}${d.at ? ` (${date(d.at)})` : ''}\n` + (d.any ? d.ex.map(e => `- ${e.name}: previsto ${e.plan}; fatto ${e.done || 'niente'}${e.fl.length ? ` [${e.fl.map(f => f[1]).join(', ')}]` : ''}${e.note ? `. Nota: ${e.note}` : ''}`).join('\n') : 'Non ancora fatta.'))].join('\n');
 }
 function chi() { // il trainer sceglie qual e' la propria scheda: da li' in poi "Mi alleno" la apre direttamente
   return top_('Mi alleno', 'Quale scheda è la tua? Lo chiedo solo la prima volta su questo dispositivo.') + `<main class="wrap wide"><div class="list">${S.athletes.filter(a => a.code).map(a => `<button data-a="swap" data-v="${a.id}"><span><h3>${esc(a.name)}</h3><small>${esc(S.allP.find(p => p.athlete_id === a.id && p.active)?.title || 'Nessuna scheda attiva')}</small></span></button>`).join('')}</div><p><small>Scegli solo la tua: le serie che segni finiscono nello storico di quella persona. Se sbagli, dalla scheda premi Esci: torni qui da trainer e puoi scegliere di nuovo.</small></p></main>`;
@@ -276,7 +325,7 @@ function editor() {
       <label>Nota tecnica<textarea data-p="${q}.note" rows="2">${esc(e.note)}</textarea></label>
       <label>Link al video${F(q + '.video', e.video, 'https://')}</label>
       <label class="row"><input type="checkbox" data-p="${q}.ss" ${e.ss ? 'checked' : ''}> Superserie con l'esercizio successivo</label>
-      <div class="gw"><span></span><small>Serie/Rip.</small><small>RIR</small><small>Rec</small><small class="hn">Nota settimana</small>${e.w.map((w, k) => `<b>W${k + 1}</b>${F(`${q}.w.${k}.sets`, w.sets, '4*8/10')}${F(`${q}.w.${k}.rir`, w.rir, 'RIR')}${F(`${q}.w.${k}.rec`, w.rec, '90')}${F(`${q}.w.${k}.note`, w.note, 'Nota', 'class="n"')}`).join('')}</div>
+      <div class="gw"><span></span><small>Serie/Rip.</small><small>RIR</small><small>Rec</small><small>Kg</small><small class="hn">Nota settimana</small>${e.w.map((w, k) => `<b>W${k + 1}</b>${F(`${q}.w.${k}.sets`, w.sets, '4*8/10')}${F(`${q}.w.${k}.rir`, w.rir, 'RIR')}${F(`${q}.w.${k}.rec`, w.rec, '90')}${F(`${q}.w.${k}.kg`, w.kg ?? '', '90')}${F(`${q}.w.${k}.note`, w.note, 'Nota', 'class="n"')}`).join('')}</div>
       <div class="row"><button data-a="fill" data-i="${i}" data-j="${j}">Copia W1 su tutte</button><button data-a="mv" data-i="${i}" data-j="${j}" data-v="-1" ${j ? '' : 'disabled'}>Sposta su</button><button data-a="mv" data-i="${i}" data-j="${j}" data-v="1" ${j < d.ex.length - 1 ? '' : 'disabled'}>Sposta giù</button><button class="txt del" data-a="delex" data-i="${i}" data-j="${j}">Elimina</button></div></div></details>`; }).join('')}
     <div class="row" style="margin:12px 0"><button data-a="addex" data-i="${i}">+ Esercizio</button></div><label>Note del giorno<textarea data-p="data.days.${i}.note" rows="2">${esc(d.note)}</textarea></label></section>`).join('')}
   <button data-a="addday">+ Giorno</button>
@@ -318,7 +367,7 @@ function bar() {
   const p = P(), d = p?.data.days[S.day], here = S.role === 'athlete' && S.view === 'scheda' && d && !ses(p, S.week, d);
   tb.hidden = !(T.on || here); tb.className = T.on ? (T.over ? 'over' : leftS() <= 5 ? 'rest ult' : 'rest') + (T.full ? ' full' : '') : ''; if (tb.hidden) return;
   const cur = d && current(p, d), k = cur ? nextSet(p, cur) : -1, v = cur && vals(p, cur, k);
-  if (!T.on) { const s = (cur && secs(wk(cur, S.week).rec)) || 90; tb.innerHTML = `<div class="wrap row"><button class="yel grow" data-t="go" data-s="${s}">Recupero ${mmss(s)}</button><button class="pri grow" data-t="done">Concludi seduta</button></div>`; return; }
+  if (!T.on) { const s = (cur && secs(wk(cur, S.week).rec)) || 90; tb.innerHTML = `<div class="wrap row"><button class="yel grow" data-t="go" data-s="${s}">Recupero ${mmss(s)}</button>${cur ? '' : '<button class="pri grow" data-t="done">Concludi seduta</button>'}</div>`; return; }
   const clock = `<b id="tv">${T.over ? 'Vai!' : mmss(leftS())}</b>`, pm = '<button data-t="-15">−15″</button><button data-t="15">+15″</button>', snd = `<button data-t="snd" aria-pressed="${T.sound}">Suono ${T.sound ? 'attivo' : 'spento'}</button>`;
   tb.innerHTML = T.full ? `<div class="wrap fullin"><div class="row sp"><button data-t="full">Riduci</button>${snd}</div><div class="big">${clock}<div class="row">${pm}</div></div>${cur ? `<div class="now"><span>Adesso, serie ${k + 1} di ${count(p, cur)}</span><h2>${esc(short(cur.name))}</h2><span>${[v.kg == null ? '' : fmt(v.kg) + ' kg', v.reps == null ? '' : v.reps + (timed(cur) ? ' secondi' : ' rip')].filter(Boolean).join(' per ')}</span></div>` : ''}<button class="inv" data-t="x">Sono pronto</button></div>`
     : `<div class="wrap row sp"><button class="clk" data-t="full" aria-label="Apri il recupero a schermo pieno"><span>Recupero, ingrandisci</span>${clock}</button><span class="row">${T.over ? '' : pm}<button class="inv" data-t="x">Pronto</button></span></div>`;
@@ -342,6 +391,9 @@ const A = {
   async go(b) { const v = b.dataset.v; if (v === 'atleti') await loadTrainer(); if (v === 'importa' && S.view !== 'importa') { S.impA = S.view === 'atleta' && !b.closest('.nav') ? S.aid : ''; S.imp = null; S.impErr = ''; } await go(v); },
   async swap(b) { const c = b.dataset.v && S.athletes.find(a => a.id === b.dataset.v).code; if (S.dirty && !await ask('Uscire senza salvare le modifiche alla scheda?', 'Esci senza salvare', true)) return;
     if (!c && !db.other()) { S.dirty = false; S.draft = null; return go('chi'); } if (c) await db.enter(c); else await db.swap(); S.dirty = false; S.draft = null; stopTimer(); S.plan.clear(); S.aid = null; await start(); scrollTo(0, 0); },
+  sum() { const p = S.programs.find(p => p.active) || S.programs.at(-1), w = [...S.logs.values()].filter(l => l.program_id === p.id && l.sets.some(s => s.done)).map(l => l.week); S.sum = { pid: p.id, w: w.length ? Math.max(...w) : 1 }; return go('riepilogo'); },
+  sumw(b) { S.sum.w = +b.dataset.v; keepY(); },
+  sumcopy() { return copy(sumText()); },
   tl() { S.tl = !S.tl; render(); $(S.tl ? '#luser' : '#icode')?.focus(); },
   async logoutall() { if (!await ask('Uscire da tutti i dispositivi collegati come trainer, compreso questo? Per rientrare servono nome utente e password. I link degli allievi restano validi.', 'Esci da tutti', true)) return; await db.logoutAll(); S.role = null; S.programs = []; S.logs.clear(); S.view = 'login'; S.tl = true; render(); toast('Usciti da tutti i dispositivi'); },
   async logout() { S.tl = S.role === 'trainer'; const back = await db.logout(); stopTimer(); S.plan.clear(); if (back) { S.aid = null; return start(); } S.role = null; S.logs.clear(); S.programs = []; S.view = 'login'; render(); },
@@ -365,6 +417,8 @@ const A = {
   // toglie solo l'ultima serie aggiunta oltre il programma e non ancora fatta
   delset(b, sec) { const p = P(), e = exOf(sec), k = count(p, e) - 1; if (k < plan(wk(e, S.week).sets).n || getLog(p, e, S.week)?.sets[k]?.done) return;
     edit(e.id, l => { l.sets.length = k; }); const m = S.plan.get(planKey(p, e)); if (m) delete m[k]; if (S.ed?.e === e.id && S.ed.k >= k) S.ed = null; keepY(); toast(`Serie ${k + 1} tolta`); },
+  fb(b, sec) { const v = b.dataset.v, k = b.dataset.k, id = sec.dataset.e; S.pain = k === 'si' ? id : k === 'rir' ? S.pain : null;
+    if (k !== 'si') edit(id, l => { const f = fbOf(l.note); if (k === 'rir') f.rir = f.rir === v ? '' : v; else if (k === 'no') f.pain = f.pain === 0 ? null : 0; else f.pain = +v; l.note = fbTxt(f); }); keepY(); },
   async done() { const p = P(), d = p.data.days[S.day], open = d.ex.some(e => !getLog(p, e, S.week)?.sets.some(s => s.done)); if (open && !await ask('Alcuni esercizi non hanno serie segnate. Concludere comunque la seduta?', 'Concludi')) return;
     const s = { program_id: p.id, athlete_id: p.athlete_id, week: S.week, day_id: d.id, done_at: new Date().toISOString() }; S.sessions.set(sesKey(s), s); Promise.resolve(db.putSession(s)).catch(say); S.ed = null; stopTimer(); render(); scrollTo(0, 0); toast('Seduta conclusa'); },
   undone() { const p = P(), s = ses(p, S.week, p.data.days[S.day]); S.sessions.delete(sesKey(s)); Promise.resolve(db.delSession(s)).catch(say); const y = scrollY; render(); scrollTo(0, y); },
@@ -436,6 +490,7 @@ app.addEventListener('input', e => { const p = e.target.dataset.p; if (!p) retur
 app.addEventListener('change', async e => {
   const t = e.target; try {
     if (t.dataset.f) { const v = toNum(t.value), p = P(), e = exOf(t.closest('[data-e]')); if (t.value.trim() && v === null) toast('Scrivi solo un numero.'); else setVal(p, e, +t.dataset.k, t.dataset.f, t.dataset.f === 'reps' && v !== null ? Math.round(v) : v); patchSet(t.closest('[data-e]'), e); }
+    else if (t.dataset.fb) edit(t.closest('[data-e]').dataset.e, l => { l.note = fbTxt({ ...fbOf(l.note), text: t.value.replace(/\s+/g, ' ').trim() }); });
     else if (t.id === 'hsel') { S.hist = t.value; const y = scrollY; render(); scrollTo(0, y); }
     else if (/\.name$/.test(t.dataset.p || '') && t.list) { const h = S.lib.find(x => x.name === t.value); if (h?.video) { const k = t.dataset.p.split('.').slice(0, -1).reduce((o, x) => o[x], S.draft); k.video = h.video; $('[data-p="' + t.dataset.p.replace(/name$/, 'video') + '"]').value = h.video; } }
     else if (t.id === 'nweeks') { const n = Math.max(1, Math.min(16, +t.value || 6)); if (n < S.draft.weeks && !await ask(`Ridurre a ${n} settimane? Le prescrizioni delle settimane successive vengono tolte.`, 'Riduci')) return render(); S.draft.weeks = n; S.draft.data.days.forEach(d => d.ex.forEach(x => { while (x.w.length < n) x.w.push({ ...x.w.at(-1) }); x.w.length = n; })); redraw(); }

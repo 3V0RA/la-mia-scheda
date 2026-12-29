@@ -164,7 +164,11 @@ function parseGrid(g, lib) {
   if (!g.rows.length) return null;
   ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: g.rows.length - 1, c: mc } }); ws['!merges'] = g.merges.map(m => ({ s: { r: m[0], c: m[1] }, e: { r: m[2], c: m[3] } }));
   [...lib, ...g.lib].forEach(e => { if (e.video || !videos.has(norm(e.name))) videos.set(norm(e.name), e.video); });
-  return parseSheet(ws, clean(g.title), videos);
+  const s = parseSheet(ws, clean(g.title), videos); if (!s) return s;
+  // nel foglio di lavoro i kg accanto alle settimane sono il carico da fare: diventano la proposta dell'app, non un allenamento fatto
+  const by = new Map(s.days.flatMap(d => d.ex.map(e => [e.id, e])));
+  for (const l of s.logs) { const w = by.get(l.ex_id).w[l.week - 1], k = l.sets.map(x => x.kg); if (k.length) w.kg = (k.every(x => x === k[0]) ? [k[0]] : k).map(x => String(x).replace('.', ',')).join(' '); else if (l.note) w.note = [w.note, l.note].filter(Boolean).join(' '); }
+  s.logs = []; return s;
 }
 // Aggiorna una scheda esistente conservando gli identificativi, quindi anche i carichi registrati
 function mergeIds(old, s) {

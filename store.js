@@ -178,6 +178,7 @@ function Drive(cfg) {
     async login(user, pass) { const c = (await call('login', { user, pass })).code; await this.enter(c); },
     other: () => both()[otherRole()] ? otherRole() : '',
     async swap() { await flush(); if (this.pending()) throw err('Ci sono serie non ancora inviate. Riconnettiti e riprova.'); await this.enter(both()[otherRole()]); },
+    alerts: () => M.avvisi || [],
     refresh: load,
     async athletes() { return structuredClone(M.athletes); },
     async programs(aid) { return structuredClone(M.programs.filter(p => !aid || p.athlete_id === aid)); },
