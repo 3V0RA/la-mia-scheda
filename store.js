@@ -105,7 +105,7 @@ function Demo() {
 
 /* ---------- Google Sheet tramite Apps Script ---------- */
 function Drive(cfg) {
-  const K = { code: 'scheda-codice', cache: 'scheda-copia', queue: id => 'scheda-coda-' + id };
+  const K = { code: 'scheda-codice', cache: 'scheda-copia', both: 'scheda-accessi', queue: id => 'scheda-coda-' + id };
   let code = ls.get(K.code), M = null, inflight = null, rev = 0, flushing = null, onFresh = () => {}, onMsg = () => {}, onOut = () => {};
   const err = (m, c) => Object.assign(new Error(m), { code: c });
   async function call(action, body = {}) {
@@ -127,7 +127,10 @@ function Drive(cfg) {
       }
     } finally { inflight = null; }
   })();
-  function forget() { ls.del(K.code); ls.del(K.cache); code = null; M = null; }
+  // stesso telefono, due accessi: si ricorda l'ultimo codice da trainer e l'ultimo da allievo
+  const both = () => ls.get(K.both) || {}, note = () => { if (M && code) ls.set(K.both, { ...both(), [M.role]: code }); }, drop = c => ls.set(K.both, Object.fromEntries(Object.entries(both()).filter(e => e[1] !== c)));
+  const otherRole = () => M?.role === 'trainer' ? 'athlete' : 'trainer';
+  function forget() { if (code) drop(code); ls.del(K.code); ls.del(K.cache); code = null; M = null; }
   async function refresh() { try { if (await load()) onFresh(); } catch (e) { if (e.code === 'NOAUTH') { forget(); onOut(e.message); } } }
   const swap = (list, row, key) => { const i = list.findIndex(x => key(x) === key(row)); i < 0 ? list.push(row) : list[i] = row; };
 
@@ -162,15 +165,19 @@ function Drive(cfg) {
     demo: false, pending: () => Object.keys(queue()).length, hasCode: () => !!code,
     on(f, m, o) { onFresh = f; onMsg = m; onOut = o; },
     async enter(c) { // primo accesso con link o codice
-      const old = code; code = c;
-      try { M = null; await load(); ls.set(K.code, c); } catch (e) { code = old; throw e; }
+      await inflight?.catch(() => {}); note(); const old = code, was = M; code = c;
+      try { M = null; await load(); ls.set(K.code, c); note(); } catch (e) { code = old; M = was; if (e.code === 'NOAUTH') drop(c); throw e; }
     },
     async me() {
       if (!code) return null;
       if (!M) { M = ls.get(K.cache); if (M) refresh(); else try { await load(); } catch (e) { if (e.code === 'NOAUTH') { forget(); return null; } throw e; } }
       flush(); return { role: M.role, athlete: M.athlete };
     },
-    async logout() { await flush(); if (this.pending()) throw err('Ci sono registrazioni non ancora inviate. Riconnettiti e riprova.'); forget(); },
+    async logout() { await flush(); if (this.pending()) throw err('Ci sono registrazioni non ancora inviate. Riconnettiti e riprova.'); if (!isAth()) await call('esci').catch(() => {}); forget(); },
+    async logoutAll() { await call('esciTutti'); forget(); },
+    async login(user, pass) { const c = (await call('login', { user, pass })).code; await this.enter(c); },
+    other: () => both()[otherRole()] ? otherRole() : '',
+    async swap() { await flush(); if (this.pending()) throw err('Ci sono serie non ancora inviate. Riconnettiti e riprova.'); await this.enter(both()[otherRole()]); },
     refresh: load,
     async athletes() { return structuredClone(M.athletes); },
     async programs(aid) { return structuredClone(M.programs.filter(p => !aid || p.athlete_id === aid)); },

@@ -89,15 +89,21 @@ function render() {
 }
 const go = async v => { if (S.dirty && v !== 'editor') { if (!await ask('Ci sono modifiche non salvate alla scheda. Uscire senza salvare?', 'Esci senza salvare', true)) return; S.dirty = false; S.draft = null; } S.view = v; render(); scrollTo(0, 0); };
 const nav = () => { const who = S.role === 'athlete' && S.athletes.find(a => a.id === S.aid)?.name, L = S.role === 'trainer' ? [['atleti', 'Allievi'], ['importa', 'Importa Excel']] : [['scheda', 'Scheda'], ['storico', 'Storico']];
-  return `<nav class="nav" aria-label="Sezioni">${L.map(([v, t]) => `<button data-a="go" data-v="${v}" ${S.view === v || (v === 'atleti' && S.view === 'atleta') ? 'aria-current="page"' : ''}>${t}</button>`).join('')}${db.demo ? '' : '<button data-a="logout" style="margin-left:auto">Esci</button>'}</nav>${who ? `<p class="who">${esc(who)}</p>` : ''}`; };
+  return `<nav class="nav" aria-label="Sezioni">${L.map(([v, t]) => `<button data-a="go" data-v="${v}" ${S.view === v || (v === 'atleti' && S.view === 'atleta') ? 'aria-current="page"' : ''}>${t}</button>`).join('')}${db.demo ? '' : (db.other() ? `<button data-a="swap" style="margin-left:auto">${S.role === 'trainer' ? 'Mi alleno' : 'Trainer'}</button>` : '') + `<button data-a="logout" ${db.other() ? '' : 'style="margin-left:auto"'}>Esci</button>`}</nav>${who ? `<p class="who">${esc(who)}</p>` : ''}`; };
 const top_ = (title, sub, extra = '') => `<header class="${S.role === 'trainer' ? 'top' : 'lite'}"><div class="wrap ${S.role === 'trainer' ? 'wide' : ''}">${nav()}<h1 style="margin-top:12px">${esc(title)}</h1><p style="padding-bottom:${extra ? 0 : 20}px">${sub}</p>${extra}</div></header>`;
 
 function login() {
-  return `<header class="top" style="padding:48px 0"><div class="wrap"><h1>${esc(NAME)}</h1><p>La tua scheda, i tuoi carichi, i tuoi progressi.</p></div></header>
-  <main class="wrap"><form id="fcode" class="stackv"><p>Apri il link personale che ti ha mandato il trainer, oppure incollalo qui.</p>
+  const testa = p => `<header class="top" style="padding:48px 0"><div class="wrap"><h1>${esc(NAME)}</h1><p>${p}</p></div></header>`;
+  if (S.tl) return testa('Accesso trainer') + `<main class="wrap"><form id="flogin" class="stackv">
+  <label>Nome utente<input id="luser" name="username" required autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="60"></label>
+  <label>Password<input id="lpass" name="password" type="password" required autocomplete="current-password" maxlength="200"></label>
+  <div class="row"><button class="pri">Entra</button><button type="button" data-a="tl">Sono un allievo</button></div>
+  <small>Password dimenticata? Impostane una nuova dal foglio archivio: menu La mia scheda, poi Imposta accesso trainer.</small></form></main>`;
+  return testa('La tua scheda, i tuoi carichi, i tuoi progressi.') + `<main class="wrap"><form id="fcode" class="stackv"><p>Apri il link personale che ti ha mandato il trainer, oppure incollalo qui.</p>
   <label>Link o codice personale<input id="icode" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
   <div><button class="pri">Entra</button></div>
-  <small>Il link apre la tua scheda a chiunque lo abbia: non condividerlo. Se lo perdi, chiedine uno nuovo: lo storico resta.</small></form></main>`;
+  <small>Il link apre la tua scheda a chiunque lo abbia: non condividerlo. Se lo perdi, chiedine uno nuovo: lo storico resta.</small></form>
+  ${db.demo ? '' : '<div style="margin-top:32px;border-top:1px solid var(--line);padding-top:16px"><button data-a="tl">Accesso trainer</button></div>'}</main>`;
 }
 
 const TEMI = [['petrolio', 'Petrolio', '#00606f', '#ffb52e'], ['nero', 'Nero magenta', '#0a0a0e', '#ff2bd1'], ['nero-arancio', 'Nero arancio', '#0a0a0e', '#ff7a00'], ['nero-lime', 'Nero lime', '#0a0a0e', '#b8ff1f']];
@@ -224,7 +230,7 @@ function atleti() {
     const n = p ? ss.filter(s => s.program_id === p.id).length : 0, tot = p ? p.weeks * p.data.days.length : 0;
     return `<div class="ath"><button data-a="open" data-v="${a.id}"><span><h3>${esc(a.name)}</h3><small>${p ? esc(p.title) : 'Nessuna scheda attiva'}${last ? ' · ultima seduta ' + date(last) : ''}${a.revoked ? ' · accesso revocato' : ''}</small></span>${p ? `<span style="text-align:right"><small>${n} di ${tot} sedute</small><div class="bar"><i style="width:${Math.min(100, n / tot * 100)}%"></i></div></span>` : ''}</button>${a.code ? `<button data-a="link" data-v="${a.id}" aria-label="Invia il link a ${esc(a.name)}">${canShare ? 'Invia link' : 'Copia link'}</button>` : ''}</div>`;
   }).join('');
-  return top_('Allievi', `${S.athletes.length} ${S.athletes.length === 1 ? 'allievo' : 'allievi'}`) + `<main class="wrap wide"><form id="fnew" class="row"><input id="inew" class="grow" placeholder="Nome del nuovo allievo" aria-label="Nome del nuovo allievo" required maxlength="80"><button class="pri">Aggiungi</button></form><div class="list" style="margin-top:14px">${rows || '<p>Aggiungi il primo allievo o importa un Excel.</p>'}</div><div style="margin-top:24px">${themeBtn()}</div>${db.demo ? '<p style="margin-top:12px"><button class="txt" data-a="restart">Ripristina i dati della demo</button></p>' : ''}</main>`;
+  return top_('Allievi', `${S.athletes.length} ${S.athletes.length === 1 ? 'allievo' : 'allievi'}`) + `<main class="wrap wide"><form id="fnew" class="row"><input id="inew" class="grow" placeholder="Nome del nuovo allievo" aria-label="Nome del nuovo allievo" required maxlength="80"><button class="pri">Aggiungi</button></form><div class="list" style="margin-top:14px">${rows || '<p>Aggiungi il primo allievo o importa un Excel.</p>'}</div><div style="margin-top:24px">${themeBtn()}</div>${db.demo ? '' : '<div style="margin-top:24px"><button class="txt del" data-a="logoutall">Esci da tutti i dispositivi</button></div>'}${db.demo ? '<p style="margin-top:12px"><button class="txt" data-a="restart">Ripristina i dati della demo</button></p>' : ''}</main>`;
 }
 function atleta() {
   const a = S.athletes.find(a => a.id === S.aid);
@@ -331,7 +337,10 @@ const A = {
   theme(b) { setTheme(b.dataset.k); Store.ls.set('scheda-tema', b.dataset.k); render(); },
   async role(b) { if (S.dirty && !await ask('Uscire senza salvare le modifiche alla scheda?', 'Esci senza salvare', true)) return; S.dirty = false; S.draft = null; S.role = b.dataset.v; await loadTrainer(); if (S.role === 'athlete') { const a = S.athletes.find(a => a.id === S.aid) || S.athletes.find(a => S.allP.some(p => p.athlete_id === a.id)); if (a) await openAthlete(a.id); S.view = 'scheda'; } else S.view = 'atleti'; render(); },
   async go(b) { const v = b.dataset.v; if (v === 'atleti') await loadTrainer(); if (v === 'importa' && S.view !== 'importa') { S.impA = S.view === 'atleta' && !b.closest('.nav') ? S.aid : ''; S.imp = null; S.impErr = ''; } await go(v); },
-  async logout() { await db.logout(); stopTimer(); S.plan.clear(); S.role = null; S.logs.clear(); S.programs = []; S.view = 'login'; render(); },
+  async swap() { if (S.dirty && !await ask('Uscire senza salvare le modifiche alla scheda?', 'Esci senza salvare', true)) return; await db.swap(); S.dirty = false; S.draft = null; stopTimer(); S.plan.clear(); S.aid = null; await start(); scrollTo(0, 0); },
+  tl() { S.tl = !S.tl; render(); $(S.tl ? '#luser' : '#icode')?.focus(); },
+  async logoutall() { if (!await ask('Uscire da tutti i dispositivi collegati come trainer, compreso questo? Per rientrare servono nome utente e password. I link degli allievi restano validi.', 'Esci da tutti', true)) return; await db.logoutAll(); S.role = null; S.programs = []; S.logs.clear(); S.view = 'login'; S.tl = true; render(); toast('Usciti da tutti i dispositivi'); },
+  async logout() { S.tl = S.role === 'trainer'; await db.logout(); stopTimer(); S.plan.clear(); S.role = null; S.logs.clear(); S.programs = []; S.view = 'login'; render(); },
   week(b) { S.week = +b.dataset.v; S.ed = null; keepY(); }, day(b) { S.day = +b.dataset.v; S.ed = S.det = null; S.pick = false; render(); scrollTo(0, 0); },
   pick() { S.pick = !S.pick; keepY(); },
   det(b, sec) { S.det = S.det === sec.dataset.e ? null : sec.dataset.e; keepY(); },
@@ -408,11 +417,11 @@ const A = {
   }
 };
 let nb = 0; async function busy(p) { nb++; const t = setTimeout(() => document.body.classList.add('busy'), 250); try { return await p; } finally { nb--; clearTimeout(t); if (!nb) document.body.classList.remove('busy'); } }
-const SLOW = new Set(['open', 'save', 'delprog', 'doimp', 'dolib', 'invite', 'revoke', 'sync', 'tab', 'fgok', 'delath', 'activate', 'edit', 'new', 'dup', 'logout']); let lockA = false;
+const SLOW = new Set(['open', 'save', 'delprog', 'doimp', 'dolib', 'invite', 'revoke', 'sync', 'tab', 'fgok', 'delath', 'activate', 'edit', 'new', 'dup', 'logout', 'logoutall', 'swap']); let lockA = false;
 // aggiorna caselle e carico senza ridisegnare, cosi' il tocco successivo non va perso
 function patchSet(sec, e) { const t = document.createElement('div'), p = P(), d = p.data.days[S.day]; t.innerHTML = card(p, d, e, false); const n = t.querySelectorAll('.chip'); sec.querySelectorAll('.chip').forEach((c, i) => [...c.children].forEach((x, j) => x.firstChild.data = n[i].children[j].textContent)); sec.querySelector('.pill').firstChild.data = t.querySelector('.pill').textContent; if (T.full) bar(); }
 // codice trainer (64 caratteri) o codice breve dell'allievo, da solo o dentro il link
-const codeIn = t => (t.match(/[0-9a-f]{64}/) || t.trim().match(/(?:^|#)([a-z2-9]{16})$/)?.slice(1) || [])[0];
+const codeIn = t => t.trim().match(/(?:^|#)([a-z2-9]{16})$/)?.[1]; // solo allievi: il trainer entra con utente e password
 const exOf = sec => P().data.days[S.day].ex.find(x => x.id === sec.dataset.e);
 function keepY(focus) { const y = scrollY; render(); scrollTo(0, y); if (focus) $(focus)?.focus({ preventScroll: true }); }
 function redraw() { dirty(); const y = scrollY; render(); scrollTo(0, y); }
@@ -441,6 +450,7 @@ app.addEventListener('submit', async e => {
   e.preventDefault(); const b = e.submitter; if (b) b.disabled = true; const v = id => $('#' + id).value.trim();
   try {
     if (e.target.id === 'fcode') { const c = codeIn(v('icode')); if (!c) return toast('Il link non è completo. Copialo di nuovo per intero.'); await busy(db.enter(c)); await start(); }
+    else if (e.target.id === 'flogin') { await busy(db.login(v('luser'), $('#lpass').value)); S.tl = false; await start(); }
     else if (e.target.id === 'fsheet') { const r = await busy(db.collega(S.aid, v('isheet'))); await loadTrainer(); S.relink = false; render(); toast('Collegato: ' + r.title); }
     else if (e.target.id === 'fnew') { await busy(db.addAthlete(v('inew'))); await loadTrainer(); render(); }
   } catch (x) { say(x); } finally { if (b) b.disabled = false; }
@@ -464,7 +474,7 @@ async function fresh() {
   else { const o = [S.pid, S.week, S.day, S.hist], op = [S.ed, S.det]; await openAthlete(S.aid); [S.ed, S.det] = op; if (S.pid === o[0] && P()?.data.days[o[2]] && o[1] <= P().weeks) [, S.week, S.day, S.hist] = o; }
   render(); scrollTo(0, y);
 }
-db.on?.(fresh, toast, m => { S.view = 'login'; S.role = null; render(); toast(m); });
+db.on?.(fresh, toast, m => { S.tl = S.role === 'trainer'; S.view = 'login'; S.role = null; render(); toast(m); });
 addEventListener('hashchange', () => { if (!db.demo && codeIn(location.hash)) location.reload(); });
 (async () => {
   const c = codeIn(location.hash);
