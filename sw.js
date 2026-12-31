@@ -1,6 +1,6 @@
 // Tiene una copia dell'app per aprirla anche senza rete. I dati li gestisce store.js.
-const V = 'scheda-v24';
-const FILES = ['./', 'index.html', 'app.css', 'app.js', 'store.js', 'import.js', 'config.js', 'vendor/barlow-latin-400-normal.woff2', 'vendor/barlow-latin-600-normal.woff2', 'vendor/barlow-condensed-latin-600-normal.woff2', 'vendor/barlow-condensed-latin-700-normal.woff2'];
+const V = 'scheda-v25';
+const FILES = ['./', 'index.html', 'app.css', 'app.js', 'store.js', 'import.js', 'analisi.js', 'config.js', 'vendor/barlow-latin-400-normal.woff2', 'vendor/barlow-latin-600-normal.woff2', 'vendor/barlow-condensed-latin-600-normal.woff2', 'vendor/barlow-condensed-latin-700-normal.woff2'];
 addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES)).then(() => skipWaiting())));
 addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V && x !== 'scheda-video').map(x => caches.delete(x)))).then(() => clients.claim())));
 addEventListener('fetch', e => {

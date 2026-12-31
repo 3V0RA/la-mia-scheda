@@ -105,13 +105,13 @@ async function warmClips() {
 
 /* ---------- viste ---------- */
 function render() {
-  const inner = { login, scheda, storico, atleti, atleta, editor, importa, foglio, chi, riepilogo }[S.view] || scheda;
+  const inner = { login, scheda, storico, atleti, atleta, editor, importa, foglio, chi, riepilogo, quadro, volume }[S.view] || scheda;
   app.innerHTML = (db.demo ? `<div class="demo"><div class="wrap wide row sp"><span>Demo con dati inventati, salvati solo in questo browser</span><span class="row"><button data-a="role" data-v="athlete" aria-pressed="${S.role === 'athlete'}">Allievo</button><button data-a="role" data-v="trainer" aria-pressed="${S.role === 'trainer'}">Trainer</button></span></div></div>` : '') + inner();
   document.title = NAME; showClip(); warmClips(); bar(); if (S.view === 'storico' || S.view === 'atleta') drawChart();
 }
 const go = async v => { if (S.dirty && v !== 'editor') { if (!await ask('Ci sono modifiche non salvate alla scheda. Uscire senza salvare?', 'Esci senza salvare', true)) return; S.dirty = false; S.draft = null; } S.view = v; render(); scrollTo(0, 0); };
-const nav = () => { const who = S.role === 'athlete' && S.athletes.find(a => a.id === S.aid)?.name, L = S.role === 'trainer' ? [['atleti', 'Allievi'], ['importa', 'Importa Excel']] : [['scheda', 'Scheda'], ['storico', 'Storico']];
-  return `<nav class="nav" aria-label="Sezioni">${L.map(([v, t]) => `<button data-a="go" data-v="${v}" ${S.view === v || (v === 'atleti' && /^(atleta|riepilogo|foglio)$/.test(S.view)) ? 'aria-current="page"' : ''}>${t}</button>`).join('')}${db.demo ? '' : (S.role === 'trainer' || db.other() ? `<button data-a="swap" style="margin-left:auto">${S.role === 'trainer' ? 'Mi alleno' : 'Trainer'}</button><button data-a="logout">Esci</button>` : '<button data-a="logout" style="margin-left:auto">Esci</button>')}</nav>${who ? `<p class="who">${esc(who)}</p>` : ''}`; };
+const nav = () => { const who = S.role === 'athlete' && S.athletes.find(a => a.id === S.aid)?.name, L = S.role === 'trainer' ? [['atleti', 'Allievi'], ['quadro', 'Progressioni'], ['importa', 'Importa Excel']] : [['scheda', 'Scheda'], ['storico', 'Storico']];
+  return `<nav class="nav" aria-label="Sezioni">${L.map(([v, t]) => `<button data-a="go" data-v="${v}" ${S.view === v || (v === 'atleti' && /^(atleta|riepilogo|foglio|volume)$/.test(S.view)) ? 'aria-current="page"' : ''}>${t}</button>`).join('')}${db.demo ? '' : (S.role === 'trainer' || db.other() ? `<button data-a="swap" style="margin-left:auto">${S.role === 'trainer' ? 'Mi alleno' : 'Trainer'}</button><button data-a="logout">Esci</button>` : '<button data-a="logout" style="margin-left:auto">Esci</button>')}</nav>${who ? `<p class="who">${esc(who)}</p>` : ''}`; };
 const top_ = (title, sub, extra = '') => `<header class="${S.role === 'trainer' ? 'top' : 'lite'}"><div class="wrap ${S.role === 'trainer' ? 'wide' : ''}">${nav()}<h1 style="margin-top:12px">${esc(title)}</h1><p style="padding-bottom:${extra ? 0 : 20}px">${sub}</p>${extra}</div></header>`;
 
 function login() {
@@ -280,7 +280,7 @@ function atleta() {
   <section><div class="row sp"><h2>Schede</h2><span class="row"><button data-a="new">Nuova nell'app</button><button data-a="go" data-v="importa">Importa Excel</button></span></div>
   ${a.sheet && !S.relink ? `<div class="box row sp" style="margin:12px 0"><span class="grow"><b>Google Sheet collegato</b><br><a href="https://docs.google.com/spreadsheets/d/${esc(a.sheet)}/edit" target="_blank" rel="noopener">Apri e scrivi la scheda</a> <button class="txt" data-a="relink">Cambia</button></span><span class="row">${S.programs.some(p => p.active && p.data.src) ? '<button data-a="back">Riporta il fatto nel foglio</button>' : ''}<button class="pri" data-a="sync">Aggiorna da Google Sheets</button></span></div>`
     : db.demo ? '' : `<form id="fsheet" class="box stackv" style="margin:12px 0"><label>Google Sheet di questo allievo<input id="isheet" required placeholder="Incolla il link del foglio" autocomplete="off"></label><div class="row"><button class="pri">Collega</button>${a.sheet ? '<button type="button" class="txt" data-a="relink">Annulla</button>' : ''}<small class="grow">Scrivi le schede lì, poi le porti nell'app con un tocco.</small></div></form>`}<div class="list">${pr || '<p>Nessuna scheda.</p>'}</div></section>
-  <section><div class="row sp" style="margin-bottom:12px"><h2>Progressi</h2>${S.programs.length ? '<button data-a="sum">Riepilogo settimana</button>' : ''}</div>${histBody()}</section>
+  <section><div class="row sp" style="margin-bottom:12px"><h2>Progressi</h2>${S.programs.length ? '<span class="row"><button data-a="sum">Riepilogo settimana</button><button data-a="vol">Volume settimanale</button></span>' : ''}</div>${histBody()}</section>
   <section class="box stackv"><h2>Accesso</h2>${a.code ? `<p>Questo link apre direttamente la sua scheda, senza codici né password. Mandalo solo a ${esc(a.name)}.</p><p class="plink">${esc(invUrl(a.code))}</p><div class="row">${canShare ? '<button class="pri" data-a="link">Invia link</button><button data-a="link" data-how="copy">Copia</button>' : '<button class="pri" data-a="link">Copia link</button>'}<button class="txt" data-a="invite">Sostituisci link</button><button class="txt del" data-a="revoke">Revoca accesso</button></div>` : '<p>L\'accesso è chiuso. Schede e storico sono conservati.</p><div><button class="pri" data-a="invite">Crea un nuovo link</button></div>'}</section>
   <div><button class="txt del" data-a="delath">Elimina allievo e tutti i suoi dati</button></div></div></main>`;
 }
@@ -326,6 +326,51 @@ function riepilogo() {
 function sumText() {
   const p = sumP(), a = S.athletes.find(a => a.id === S.aid), D = weekSum(p, S.sum.w);
   return [`${a.name}, ${p.title}, settimana ${S.sum.w} di ${p.weeks}. Sedute concluse: ${D.filter(d => d.at).length} su ${D.length}.`, ...D.map(d => `\n${d.name}${d.at ? ` (${date(d.at)})` : ''}\n` + (d.any ? d.ex.map(e => `- ${e.name}: previsto ${e.plan}; fatto ${e.done || 'niente'}${e.fl.length ? ` [${e.fl.map(f => f[1]).join(', ')}]` : ''}${e.note ? `. Nota: ${e.note}` : ''}`).join('\n') : 'Non ancora fatta.'))].join('\n');
+}
+/* ---------- progressioni di tutti gli allievi ---------- */
+async function loadQ() { // solo chi ha una scheda attiva; un archivio lento su uno non blocca gli altri
+  const V = S.athletes.filter(a => S.allP.some(p => p.athlete_id === a.id && p.active));
+  const L = await Promise.all(V.map(a => db.logs(a.id).catch(e => { console.error(e); return null; })));
+  S.Q = V.map((a, i) => quadroDi(a, L[i])).sort((x, y) => y.peso - x.peso || x.a.name.localeCompare(y.a.name, 'it'));
+}
+function quadroDi(a, logs) {
+  const p = S.allP.find(p => p.athlete_id === a.id && p.active), ss = S.allS.filter(s => s.athlete_id === a.id), last = ss.map(s => s.done_at || '').sort().at(-1) || '', fatte = ss.filter(s => s.program_id === p.id).length;
+  if (!logs) return { a, p, err: true, righe: [], peso: 1000, last, fatte };
+  const mie = logs.filter(l => l.program_id === p.id && l.sets.some(s => s.done)), chiuse = new Set(ss.map(sesKey)), prima = new Map(S.allP.filter(x => x.athlete_id === a.id && x.sort < p.sort).map(x => [x.id, x]));
+  const tutti = p.data.days.map(d => { const lega = d.ex.map((e, i) => !!(e.ss || d.ex[i - 1]?.ss)); return d.ex.map((e, i) => ({ e, d, f: main_(e, lega[i]) })); }); let F = tutti.flatMap(D => D.filter(x => x.f)); const surrogati = !F.length; if (surrogati) F = tutti.map(D => D[0]);
+  const righe = F.map(({ e, d }) => {
+    const sed = mie.filter(l => l.ex_id === e.id && (chiuse.has([p.id, l.week, d.id].join('|')) || l.sets.every(s => s.done))).sort((x, y) => x.week - y.week).map(l => ({ week: l.week, l, sets: l.sets.filter(s => s.done), goal: kgs(wk(e, l.week)) }));
+    const t = SchedaAnalisi.andamento(sed), old = logs.filter(l => prima.has(l.program_id) && same(l.ex_name, short(e.name)) && l.sets.some(s => s.kg !== null)).sort((x, y) => prima.get(x.program_id).sort - prima.get(y.program_id).sort || x.week - y.week).at(-1);
+    const T = s => `W${s.week} ${setsText({ ...s.l, sets: s.sets })}`;
+    return { nome: short(e.name), t, testo: sed.length > 1 ? T(sed[0]) + ' → ' + T(sed.at(-1)) : sed.length ? T(sed[0]) : '', old: old ? `${prima.get(old.program_id).title} W${old.week}: ${setsText(old)}` : '' };
+  });
+  const dol = new Map(); (db.alerts?.() || []).filter(x => x.athlete_id === a.id).forEach(x => { const o = dol.get(x.ex_name); if (!o || o.at < x.at) dol.set(x.ex_name, x); }); const D = [...dol.values()].filter(x => x.pain > 3);
+  const P = { scende: 20, fermo: 8, inizio: 1, sale: 1, niente: 0 }, peso = D.length * 100 + righe.reduce((n, r) => n + (r.t.stallo ? 25 : P[r.t.k]), 0);
+  return { a, p, righe, D, peso, last, fatte, surrogati, vuoto: !mie.length };
+}
+const STATO = { sale: ['▲', 'Sale'], fermo: ['■', 'Fermo'], scende: ['▼', 'Scende'], inizio: ['●', 'Prima seduta'], niente: ['–', 'Nessun dato'] };
+const faGiorni = t => { const g = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5); return g <= 0 ? 'oggi' : g === 1 ? 'ieri' : g + ' giorni fa'; };
+function quadro() {
+  const Q = S.Q, su = Q?.filter(q => !q.vuoto) || [], giu = Q?.filter(q => q.vuoto) || [];
+  const riga = r => { const [i, t] = STATO[r.t.k]; return `<div class="qr"><div><h3>${esc(r.nome)}</h3><small>${esc(r.testo || 'Non ancora fatto in questo blocco')}</small>${r.old ? `<small>Prima, ${esc(r.old)}</small>` : ''}</div><span class="st ${r.t.stallo ? 'scende' : r.t.k}"><i aria-hidden="true">${i}</i>${r.t.stallo ? `In stallo da ${r.t.fermo} sedute` : t}</span></div>`; };
+  return top_('Progressioni', 'Fondamentali della scheda attiva, chi ha bisogno di te è in cima') + `<main class="wrap wide">${!Q ? '<p role="status">Leggo i registri degli allievi…</p>' : `${su.map(q => `<section class="q"><button class="qh" data-a="open" data-v="${q.a.id}"><h2>${esc(q.a.name)}</h2><small>${esc(q.p.title)}, ${q.fatte} di ${q.p.weeks * q.p.data.days.length} sedute${q.last ? ', ultima ' + faGiorni(q.last) : ''}</small></button>
+    ${q.err ? '<p class="err">Registro non letto: riprova tra poco.</p>' : ''}${(q.D || []).map(x => `<p class="dol">Dolore ${x.pain}/10 su ${esc(x.ex_name)}, ${date(x.at)}</p>`).join('')}${q.surrogati && !q.err ? '<p><small>Nessun fondamentale in questa scheda: guardo il primo esercizio di ogni giorno.</small></p>' : ''}${q.righe.map(riga).join('')}</section>`).join('') || '<p>Nessun allievo ha ancora registrato serie sulla scheda attiva.</p>'}
+    ${giu.length ? `<section class="q"><h2>Ancora nessuna serie registrata</h2><p>${giu.map(q => `${esc(q.a.name)} <small>(${esc(q.p.title)})</small>`).join(', ')}</p></section>` : ''}
+    <details style="margin-top:24px"><summary>Come leggo l'andamento</summary><p>Conta il carico; a parità di carico contano le ripetizioni medie. Confronto ogni seduta con la migliore del blocco. Se il programma non chiedeva di salire (scarico, stesso carico) e il previsto è stato fatto, la seduta non pesa. Una serie lontana oltre il 15% dai kg programmati non fa testo. Dopo 3 sedute senza miglioramenti segno lo stallo.</p></details>`}</main>`;
+}
+/* ---------- volume settimanale per gruppo muscolare ---------- */
+function vociVol(p, w) { return p.data.days.flatMap(d => d.ex.map(e => ({ nome: e.name, corto: short(e.name), giorno: d.name, serie: String(wk(e, w).sets).trim() ? plan(wk(e, w).sets).n : 0, fatte: getLog(p, e, w)?.sets.filter(s => s.done).length || 0 }))); }
+function volume() {
+  const p = S.programs.find(p => p.id === S.vol.pid), a = S.athletes.find(a => a.id === S.aid), W = S.vol.w, V = SchedaAnalisi.volume(vociVol(p, W)), M = Math.max(30, ...V.righe.map(r => Math.max(r.serie, r.fatte))), pc = n => Math.min(100, n / M * 100) + '%', ini = V.righe.some(r => r.fatte), scarico = p.data.days.every(d => d.ex.some(e => /scarico|deload/i.test(wk(e, W).note || '')));
+  const tutte = Array.from({ length: p.weeks }, (_, i) => new Map(SchedaAnalisi.volume(vociVol(p, i + 1)).righe.map(r => [r.g, r.serie]))), nomi = [...new Set(tutte.flatMap(m => [...m.keys()]))];
+  return top_('Volume settimanale', esc(`${a.name}, ${p.title}`)) + `<main class="wrap wide"><div class="weeks" style="margin-bottom:14px">${Array.from({ length: p.weeks }, (_, i) => `<button data-a="volw" data-v="${i + 1}" aria-pressed="${W === i + 1}">W${i + 1}</button>`).join('')}</div>
+    <div class="row sp"><p>${scarico ? '<b>Settimana di scarico.</b> ' : ''}Serie dirette per muscolo${ini ? ', fatte e programmate' : ', programmate'}.</p><button data-a="go" data-v="atleta">Indietro</button></div>
+    <p class="leg"><span><i class="lf"></i>Fatte</span><span><i class="lp"></i>Programmate</span><span><i class="lz"></i>15-25 serie, massimi adattamenti</span></p>
+    ${V.righe.map(r => `<details class="vr"><summary><span class="vt"><b>${r.g}</b><span>${ini ? `${r.fatte} di ${r.serie}` : r.serie} serie</span></span><span class="vb ${r.zona ? '' : 'nz'}" style="--z1:${pc(15)};--z2:${pc(25)}"><i class="vp" style="width:${pc(r.serie)}"></i><i class="vf" style="width:${pc(r.fatte)}"></i></span>${r.zona ? `<small class="vz ${r.indirette.length && r.zona.k === 'sotto' ? '' : r.zona.k}">Programma: ${r.zona.t}${r.indirette.length ? `, più ${r.indirette.reduce((n, x) => n + x[1], 0)} indirette non contate` : ''}</small>` : ''}</summary>
+      <ul>${r.ex.map(v => `<li>${esc(v.corto)}, ${esc(v.giorno)}: ${ini ? `${v.fatte} di ` : ''}${v.serie}</li>`).join('')}</ul>${r.indirette.length ? `<p><small>Lavoro indiretto, non contato: ${r.indirette.map(([g, n]) => `${n} serie da ${g.toLowerCase()}`).join(', ')}.</small></p>` : ''}</details>`).join('')}
+    ${V.assenti.length ? `<p style="margin-top:16px"><b>Senza lavoro diretto:</b> ${V.assenti.join(', ').toLowerCase()}.</p>` : ''}${V.fuori.length ? `<p><b>Non contati</b> (mobilità, salti o nome che non riconosco): ${esc(V.fuori.map(v => v.corto).join(', '))}.</p>` : ''}
+    <h2 style="margin-top:28px">Programmate, settimana per settimana</h2><div class="scroll"><table><thead><tr><th>Muscolo</th>${tutte.map((_, i) => `<th>W${i + 1}</th>`).join('')}</tr></thead><tbody>${nomi.map(g => `<tr><td>${g}</td>${tutte.map(m => `<td>${m.get(g) || 0}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <details style="margin-top:20px"><summary>Soglie e conteggio</summary><p>Dal Metodo Invictus, sezione 8: mantenimento 8-10 serie a settimana, minimo efficace 10-15, massimi adattamenti 15-25, massimo recuperabile circa 25. Sono riferimenti: cambiano con frequenza, intensità, dieta ed esperienza.</p><p>Conta solo il muscolo allenato in modo diretto. I glutei contano anche in accosciate, estensioni e spinte d'anca e abduzioni.</p></details></main>`;
 }
 function chi() { // il trainer sceglie qual e' la propria scheda: da li' in poi "Mi alleno" la apre direttamente
   return top_('Mi alleno', 'Quale scheda è la tua? Lo chiedo solo la prima volta su questo dispositivo.') + `<main class="wrap wide"><div class="list">${S.athletes.filter(a => a.code).map(a => `<button data-a="swap" data-v="${a.id}"><span><h3>${esc(a.name)}</h3><small>${esc(S.allP.find(p => p.athlete_id === a.id && p.active)?.title || 'Nessuna scheda attiva')}</small></span></button>`).join('')}</div><p><small>Scegli solo la tua: le serie che segni finiscono nello storico di quella persona. Se sbagli, dalla scheda premi Esci: torni qui da trainer e puoi scegliere di nuovo.</small></p></main>`;
@@ -409,11 +454,13 @@ async function openEditor(p) { S.draft = structuredClone(p); S.dirty = false; if
 const A = {
   theme(b) { setTheme(b.dataset.k); Store.ls.set('scheda-tema', b.dataset.k); render(); },
   async role(b) { if (S.dirty && !await ask('Uscire senza salvare le modifiche alla scheda?', 'Esci senza salvare', true)) return; S.dirty = false; S.draft = null; S.role = b.dataset.v; await loadTrainer(); if (S.role === 'athlete') { const a = S.athletes.find(a => a.id === S.aid) || S.athletes.find(a => S.allP.some(p => p.athlete_id === a.id)); if (a) await openAthlete(a.id); S.view = 'scheda'; } else S.view = 'atleti'; render(); },
-  async go(b) { const v = b.dataset.v; if (v === 'atleti') await loadTrainer(); if (v === 'importa' && S.view !== 'importa') { S.impA = S.view === 'atleta' && !b.closest('.nav') ? S.aid : ''; S.imp = null; S.impErr = ''; } await go(v); },
+  async go(b) { const v = b.dataset.v; if (v === 'atleti') await loadTrainer(); if (v === 'quadro') { await go(v); S.Q = null; await loadTrainer(); await loadQ(); return render(); } if (v === 'importa' && S.view !== 'importa') { S.impA = S.view === 'atleta' && !b.closest('.nav') ? S.aid : ''; S.imp = null; S.impErr = ''; } await go(v); },
   async swap(b) { const c = b.dataset.v && S.athletes.find(a => a.id === b.dataset.v).code; if (S.dirty && !await ask('Uscire senza salvare le modifiche alla scheda?', 'Esci senza salvare', true)) return;
     if (!c && !db.other()) { S.dirty = false; S.draft = null; return go('chi'); } if (c) await db.enter(c); else await db.swap(); S.dirty = false; S.draft = null; stopTimer(); S.plan.clear(); S.aid = null; await start(); scrollTo(0, 0); },
   async back() { const r = await db.riporta(S.programs.find(p => p.active && p.data.src).id); toast(r.saltati.length ? `Righe scritte: ${r.scritti}. Non trovati nel foglio: ${[...new Set(r.saltati.map(short))].join(', ')}` : r.scritti ? `Foglio aggiornato: ${r.scritti} ${r.scritti === 1 ? 'riga' : 'righe'}` : 'Ancora niente da riportare'); },
   sum() { const p = S.programs.find(p => p.active) || S.programs.at(-1), w = [...S.logs.values()].filter(l => l.program_id === p.id && l.sets.some(s => s.done)).map(l => l.week); S.sum = { pid: p.id, w: w.length ? Math.max(...w) : 1 }; return go('riepilogo'); },
+  vol() { const p = S.programs.find(p => p.active) || S.programs.at(-1), w = [...S.logs.values()].filter(l => l.program_id === p.id && l.sets.some(s => s.done)).map(l => l.week); S.vol = { pid: p.id, w: w.length ? Math.max(...w) : 1 }; return go('volume'); },
+  volw(b) { S.vol.w = +b.dataset.v; keepY(); },
   sumw(b) { S.sum.w = +b.dataset.v; keepY(); },
   sumcopy() { return copy(sumText()); },
   tl() { S.tl = !S.tl; render(); $(S.tl ? '#luser' : '#icode')?.focus(); },
