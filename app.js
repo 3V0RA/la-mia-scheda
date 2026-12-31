@@ -43,6 +43,16 @@ const main_ = (e, lab) => BASE.test(short(e.name)) || !lab && !e.ss && e.w.some(
 // com'e' andata: sta nella nota del registro, leggibile anche nel foglio archivio ("RIR 2, dolore 4/10, testo")
 function fbOf(note) { let t = note || '', m; const o = { rir: '', pain: null, text: '' }; if ((m = t.match(/^RIR (\d\+?)(?:, |$)/))) { o.rir = m[1]; t = t.slice(m[0].length); } if ((m = t.match(/^(?:dolore (\d+)\/10|nessun dolore)(?:, |$)/))) { o.pain = +(m[1] || 0); t = t.slice(m[0].length); } o.text = t; return o; }
 const fbTxt = o => [o.rir && 'RIR ' + o.rir, o.pain === null ? '' : o.pain ? `dolore ${o.pain}/10` : 'nessun dolore', o.text.trim()].filter(Boolean).join(', ');
+// tecniche scritte sulla settimana: "Stripping 2 step", "Cluster 6+6+6 (15s)", "Rest-pause 2 riprese (15s)", con "ultima serie" o "ultime 2 serie" se non valgono per tutte
+function tec(w) {
+  const t = String(w.note || ''), u = t.match(/ultim[ae]\s*(\d+)?\s*serie/i), last = u ? +(u[1] || 1) : 0; let m;
+  if ((m = t.match(/^\s*(?:stripping|drop ?set)\s+([1-5])\s*(?:step|scal)/i))) return { k: 'drop', n: +m[1], last, txt: `Finita la serie, scala il peso ${m[1] === '1' ? 'una volta' : m[1] + ' volte'} senza pausa` };
+  if ((m = t.match(/^\s*cluster\s+(\d+(?:\s*\+\s*\d+)+)\s*\(\s*(\d+)/i))) { const parts = m[1].split('+').map(Number); return { k: 'mini', parts, s: +m[2], last, txt: `${parts.length} mini-serie con ${m[2]}″ di pausa: tocca la serie dopo ognuna` }; }
+  if ((m = t.match(/^\s*rest[- ]?pause\s*(?:(\d)\s*ripres\w*\s*)?\(\s*(\d+)/i))) { const n = +(m[1] || 1); return { k: 'mini', parts: Array(n + 1).fill(0), s: +m[2], last, txt: `Pausa di ${m[2]}″ e ${n === 1 ? 'riparti una volta' : 'riparti ' + n + ' volte'}: tocca la serie a ogni stop` }; }
+  return null;
+}
+const tecAt = (p, e, k) => { const t = tec(wk(e, S.week)); return t && (!t.last || k >= plan(wk(e, S.week).sets).n - t.last) ? t : null; };
+const miniAt = (p, e, k) => S.mini && S.mini.key === [p.id, S.week, e.id, k].join('|') ? S.mini.i : 0;
 const getLog = (p, e, w) => S.logs.get([p.id, w, e.id].join('|'));
 const order = l => { const p = S.programs.find(p => p.id === l.program_id); return p ? p.sort * 100 + l.week : -1; };
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -151,8 +161,8 @@ function vals(p, e, k) {
   const w_ = wk(e, S.week), goal = kgAt(w_, k); // se due serie hanno lo stesso programmato, la seconda segue quello che hai davvero caricato nella prima
   if (kg == null && goal !== null) kg = k && kgAt(w_, k - 1) === goal ? vals(p, e, k - 1).kg : goal;
   for (let j = k - 1; kg == null && j >= 0; j--) kg = l?.sets[j]?.kg ?? own[j]?.kg;
-  const t = plan(wk(e, S.week).sets).reps[k] || plan(wk(e, S.week).sets).reps.at(-1) || '', m = t.match(/^(\d+)(?:\s*\/\s*(\d+))?/); let reps = own[k]?.reps ?? s?.reps;
-  if (reps == null) reps = !m ? ps?.reps ?? null : m[2] && ps?.reps >= +m[1] && ps.reps <= +m[2] ? ps.reps : +m[1];
+  const tc = tecAt(p, e, k), sum = tc?.k === 'mini' ? tc.parts.reduce((a, b) => a + b, 0) : 0, t = sum ? tc.parts.join('+') : plan(wk(e, S.week).sets).reps[k] || plan(wk(e, S.week).sets).reps.at(-1) || '', m = t.match(/^(\d+)(?:\s*\/\s*(\d+))?/); let reps = own[k]?.reps ?? s?.reps;
+  if (reps == null) reps = sum ? sum : !m ? ps?.reps ?? null : m[2] && ps?.reps >= +m[1] && ps.reps <= +m[2] ? ps.reps : +m[1];
   return { kg: kg ?? ps?.kg ?? null, reps, target: t, done: false };
 }
 function setVal(p, e, k, f, v) {
@@ -169,24 +179,24 @@ function current(p, d) {
 // gruppi di esercizi: da soli, oppure superserie con lettera e colore propri
 const LAB = /^\s*\[([A-Z])(\d)\]\s*/;
 function blocks(d) {
-  const o = []; let n = 0; for (let i = 0; i < d.ex.length;) { let j = i; while (d.ex[j].ss && d.ex[j + 1]) j++; const ex = d.ex.slice(i, j + 1), b = { ex }; if (ex.length > 1) { b.c = n % 4; b.l = (ex[0].note || '').match(LAB)?.[1] || String.fromCharCode(65 + n); n++; } o.push(b); i = j + 1; }
+  const o = []; let n = 0; for (let i = 0; i < d.ex.length;) { let j = i; while (d.ex[j].ss && d.ex[j + 1]) j++; const ex = d.ex.slice(i, j + 1), b = { ex }; if (ex.length > 1) { b.c = n % 4; b.j = ex.slice(0, -1).every(e => e.jump); b.l = (ex[0].note || '').match(LAB)?.[1] || String.fromCharCode(65 + n); n++; } o.push(b); i = j + 1; }
   return o;
 }
 const recTxt = r => !r || r === 'SS' ? '' : /^\d+([.,]\d+)?$/.test(r) ? r + (parseFloat(r) <= 10 ? '′' : '″') : r;
 function blockHtml(p, d, b, cur) {
   if (!b.l) return card(p, d, b.ex[0], b.ex[0] === cur);
-  const N = b.ex.map(e => count(p, e)), rec = recTxt(wk(b.ex.at(-1), S.week).rec);
-  return `<section class="sb b${b.c}" aria-label="Superserie ${b.l}"><div class="sbh"><b>Superserie ${b.l}</b><span>${[N.every(x => x === N[0]) ? N[0] + (N[0] === 1 ? ' giro' : ' giri') : '', rec ? 'pausa ' + rec + ' solo a fine giro' : 'senza pausa'].filter(Boolean).join(', ')}</span></div>
-    ${b.ex.map((e, i) => card(p, d, e, e === cur, b.l + (i + 1))).join('<p class="then"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v11M3 8.5 8 13.5l5-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>subito dopo</p>')}</section>`;
+  const N = b.ex.map(e => count(p, e)), rec = recTxt(wk(b.ex.at(-1), S.week).rec), T_ = b.j ? 'Jump set' : 'Superset', R_ = e => recTxt(wk(e, S.week).rec), pari = b.ex.every(e => R_(e) === rec);
+  return `<section class="sb b${b.c} ${b.j ? 'jp' : ''}" aria-label="${T_} ${b.l}"><div class="sbh"><b>${T_} ${b.l}</b><span>${[N.every(x => x === N[0]) ? N[0] + (N[0] === 1 ? ' giro' : ' giri') : '', b.j ? (pari && rec ? 'pausa ' + rec + ' dopo ogni esercizio' : 'pausa dopo ogni esercizio') : rec ? 'pausa ' + rec + ' solo a fine giro' : 'senza pausa'].filter(Boolean).join(', ')}</span></div>
+    ${b.ex.map((e, i) => card(p, d, e, e === cur, b.l + (i + 1)) + (i < b.ex.length - 1 ? '<p class="then"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v11M3 8.5 8 13.5l5-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>' + (e.jump ? (R_(e) ? 'recupera ' + R_(e) + ', poi' : 'recupera, poi') : 'subito dopo') + '</p>' : '')).join('')}${b.j && rec && !pari ? `<p class="then">recupera ${rec}, poi ricomincia il giro</p>` : ''}</section>`;
 }
 function card(p, d, e, on, lab) {
   const w = wk(e, S.week), l = getLog(p, e, S.week), pr = prior(e, p, S.week), g = group(e.name), n = count(p, e), nx = nextSet(p, e), note = lab ? (e.note || '').replace(LAB, '') : e.note;
   const det = S.det === e.id, ed = S.ed?.e === e.id ? S.ed.k : -1, u = timed(e) ? '″' : '', shown = vals(p, e, nx < 0 ? n - 1 : nx).kg;
   const chips = Array.from({ length: n }, (_, k) => { const v = vals(p, e, k), st = v.done ? 'ok' : k === nx ? 'next' : 'lock';
-    return `<button class="chip ${st} ${k === ed ? 'sel' : ''}" data-a="chip" data-k="${k}" aria-pressed="${v.done}" ${st === 'lock' ? 'aria-disabled="true"' : ''} aria-label="Serie ${k + 1}, ${v.done ? 'fatta, tocca per correggere' : st === 'next' ? 'tocca quando l\'hai fatta' : 'prima completa la precedente'}"><b>${v.done ? '✓ ' + (v.reps ?? '') + u : esc((v.target || '').replace(/\s*(secondi|sec|").*/i, '″').slice(0, 7) || '–')}</b>${v.kg == null ? '' : `<span>${fmt(v.kg)} kg</span>`}</button>`; }).join('');
+    return `<button class="chip ${st} ${k === ed ? 'sel' : ''}" data-a="chip" data-k="${k}" aria-pressed="${v.done}" ${st === 'lock' ? 'aria-disabled="true"' : ''} aria-label="Serie ${k + 1}, ${v.done ? 'fatta, tocca per correggere' : st === 'next' ? 'tocca quando l\'hai fatta' : 'prima completa la precedente'}"><b>${v.done ? '✓ ' + (v.reps ?? '') + u : miniAt(p, e, k) ? miniAt(p, e, k) + '/' + tecAt(p, e, k).parts.length : esc((v.target || '').replace(/\s*(secondi|sec|").*/i, '″').slice(0, 7) || '–')}</b>${v.kg == null ? '' : `<span>${fmt(v.kg)} kg</span>`}</button>`; }).join('');
   return `<section class="ex ${on ? 'on' : ''} ${nx < 0 ? 'fin' : ''}" data-e="${e.id}"><div class="exh"><button class="name" data-a="det" aria-expanded="${det}">${g || lab ? `<span class="tag">${lab ? `<b>${lab}</b>` : ''}${g ? `<em style="--g:${COL[g]}">${cap(g)}</em>` : ''}</span>` : ''}<h3>${esc(short(e.name))}</h3><span>${esc([w.sets || 'Libero', w.rir && 'RIR ' + w.rir, !lab && recTxt(w.rec) && 'rec ' + recTxt(w.rec)].filter(Boolean).join(' · '))}</span><u>${det ? 'Chiudi' : 'Note e video'}</u></button>
     <button class="pill" data-a="pill" aria-label="Cambia carico">${shown == null ? 'kg' : fmt(shown) + ' kg'}</button></div>
-    ${w.note ? `<p class="wk">${esc(w.note)}</p>` : ''}
+    ${w.note ? `<p class="wk">${esc(w.note)}</p>${tec(w) ? `<p class="how">${tec(w).txt}</p>` : ''}` : ''}
     ${det ? `<div class="det">${videoBox(e)}${note ? `<p class="note">${esc(note)}</p>` : ''}${kgTxt(w) ? `<p>Programmato: ${esc(kgTxt(w))}</p>` : ''}<p>${pr ? `Ultima volta, ${esc(S.programs.find(x => x.id === pr.program_id).title)} W${pr.week}: ${esc(setsText(pr))}` : 'Prima volta con questo esercizio.'}</p>${l?.note && !main_(e, lab) ? `<p>Nota: ${esc(l.note)}</p>` : ''}<div class="row"><button class="txt" data-a="addset">+ Serie</button></div></div>` : ''}
     <div class="chips">${chips}</div>${n > plan(w.sets).n && !l?.sets[n - 1]?.done ? `<div class="row"><button class="txt del" data-a="delset">Togli serie ${n}</button></div>` : ''}${ed >= 0 && ed < n ? editSet(p, e, ed, nx) : ''}${main_(e, lab) && l?.sets.some(x => x.done) && (nx < 0 || det) ? feel(l) : ''}</section>`;
 }
@@ -199,10 +209,16 @@ function feel(l) { // solo fondamentali, facoltativo
 function editSet(p, e, k, nx) {
   const v = vals(p, e, k), last = v.done && (nx < 0 ? k === count(p, e) - 1 : k === nx - 1), sec = timed(e);
   const step = (f, val, unit, t, a) => `<div class="step"><button data-a="st" data-f="${f}" data-d="-1" data-k="${k}" aria-label="Meno ${t}">−</button><label><input id="in-${f}" data-f="${f}" data-k="${k}" inputmode="${f === 'kg' ? 'decimal' : 'numeric'}" autocomplete="off" aria-label="${a}" value="${fmt(val)}" placeholder="–"><span>${unit}</span></label><button data-a="st" data-f="${f}" data-d="1" data-k="${k}" aria-label="Più ${t}">+</button></div>`;
-  return `<div class="edit"><p><b>Serie ${k + 1}</b> ${v.done ? 'fatta. Correggi se serve:' : 'da fare'}</p>${step('kg', v.kg, 'kg', 'carico', 'Carico serie ' + (k + 1))}${step('reps', v.reps, sec ? 'secondi' : 'rip', sec ? 'secondi' : 'ripetizioni', 'Ripetizioni serie ' + (k + 1))}
-    <div class="row sp">${v.done ? `${last ? '<button class="txt del" data-a="undo" data-k="' + k + '">Annulla serie</button>' : '<span></span>'}<button data-a="closeed">Va bene</button>` : k === nx ? `<button class="pri grow" data-a="chip" data-k="${k}">Serie ${k + 1} fatta</button><button data-a="closeed">Chiudi</button>` : `${kgAt(wk(e, S.week), k + 1) === kgAt(wk(e, S.week), k) ? '<small>Il carico vale anche per le serie dopo.</small>' : '<span></span>'}<button data-a="closeed">Chiudi</button>`}</div></div>`;
+  return `<div class="edit"><p><b>Serie ${k + 1}</b> ${v.done ? 'fatta. Correggi se serve:' : 'da fare'}</p>${step('kg', v.kg, 'kg', 'carico', 'Carico serie ' + (k + 1))}${step('reps', v.reps, sec ? 'secondi' : 'rip', sec ? 'secondi' : 'ripetizioni', 'Ripetizioni serie ' + (k + 1))}${v.done && tecAt(p, e, k)?.k === 'drop' ? scalate(p, e, k) : ''}
+    <div class="row sp">${v.done ? `${last ? '<button class="txt del" data-a="undo" data-k="' + k + '">Annulla serie</button>' : '<span></span>'}<button data-a="closeed">Va bene</button>` : k === nx ? `<button class="pri grow" data-a="chip" data-k="${k}">${tecAt(p, e, k)?.k === 'mini' && miniAt(p, e, k) < tecAt(p, e, k).parts.length - 1 ? `Mini-serie ${miniAt(p, e, k) + 1} fatta` : `Serie ${k + 1} fatta`}</button><button data-a="closeed">Chiudi</button>` : `${kgAt(wk(e, S.week), k + 1) === kgAt(wk(e, S.week), k) ? '<small>Il carico vale anche per le serie dopo.</small>' : '<span></span>'}<button data-a="closeed">Chiudi</button>`}</div></div>`;
 }
-const setsText = l => { const v = l.sets.filter(s => s.kg !== null || s.reps !== null).map(s => s.kg !== null ? fmt(s.kg) + (s.reps !== null ? '×' + s.reps : ' kg') : s.reps + ' rip');
+// stripping: una riga per ogni scalata, da scrivere dopo aver segnato la serie
+function scalate(p, e, k) {
+  const D = getLog(p, e, S.week).sets[k].drop || [], n = Math.max(tecAt(p, e, k).n, D.length), F = (j, g, u) => `<label><input data-dr="${j}" data-g="${g}" data-k="${k}" inputmode="${g === 'kg' ? 'decimal' : 'numeric'}" autocomplete="off" aria-label="${g === 'kg' ? 'Carico' : 'Ripetizioni'} scalata ${j + 1}" value="${fmt(D[j]?.[g])}" placeholder="–"><span>${u}</span></label>`;
+  return `<div class="scal">${Array.from({ length: n }, (_, j) => `<div><b>Scalata ${j + 1}</b>${F(j, 'kg', 'kg')}${F(j, 'reps', 'rip')}</div>`).join('')}</div>`;
+}
+const setTxt = s => [s, ...(s.drop || [])].filter(s => s.kg !== null || s.reps !== null).map(s => s.kg !== null ? fmt(s.kg) + (s.reps !== null ? '×' + s.reps : ' kg') : s.reps + ' rip').join(' → ');
+const setsText = l => { const v = l.sets.filter(s => s.kg !== null || s.reps !== null).map(setTxt);
   const o = []; v.forEach(x => { const t = o.at(-1); t && t[0] === x ? t[1]++ : o.push([x, 1]); }); return o.map(([x, n]) => n > 1 ? `${n} serie da ${x}` : x).join(', ') || l.note || '–'; };
 
 function edit(eid, fn) { // modifica il registro di un esercizio e salva
@@ -276,7 +292,7 @@ function foglio() {
     body = `<div class="stackv"><div class="box stackv" style="gap:6px"><h2>${esc(s.title)}</h2>${F.old ? (D.added.length + D.removed.length + D.changed.length ? L('Aggiunti', D.added) + L('Tolti', D.removed) + L('Modificati', D.changed) : '<p>Nessuna differenza negli esercizi.</p>') + '<p><small>I carichi già registrati restano.</small></p>' : `<p>Nuovo blocco: ${s.days.length} giorni, ${s.days.reduce((n, d) => n + d.ex.length, 0)} esercizi.</p>`}</div>
     ${s.warnings.length || nov.length ? `<div><h3>Da verificare</h3>${s.warnings.map(w => `<p>${esc(w)}</p>`).join('')}${nov.length ? `<p>Senza video: ${esc(nov.join(', '))}</p>` : ''}</div>` : ''}
     ${s.notes ? `<details><summary>Note visibili all'allievo</summary><p class="note">${esc(s.notes)}</p></details>` : ''}
-    ${s.days.map(d => `<div><h3>${esc(d.name)}${d.sub ? ' · ' + esc(d.sub) : ''}</h3>${d.ex.map(e => `<p>${esc(short(e.name))} <small>${esc([...new Set(e.w.map(w => w.sets))].join(' → ') || 'senza serie')}${e.ss ? ' + superserie' : ''}${e.w.some(w => w.kg) ? ' · carichi ' + (e.w.every(w => w.kg) ? 'per ogni settimana' : e.w.map((w, i) => w.kg ? 'W' + (i + 1) : '').filter(Boolean).join(', ')) : ''}</small></p>`).join('')}</div>`).join('')}
+    ${s.days.map(d => `<div><h3>${esc(d.name)}${d.sub ? ' · ' + esc(d.sub) : ''}</h3>${d.ex.map(e => `<p>${esc(short(e.name))} <small>${esc([...new Set(e.w.map(w => w.sets))].join(' → ') || 'senza serie')}${e.ss ? e.jump ? ' + jump set' : ' + superset' : ''}${e.w.some(w => w.kg) ? ' · carichi ' + (e.w.every(w => w.kg) ? 'per ogni settimana' : e.w.map((w, i) => w.kg ? 'W' + (i + 1) : '').filter(Boolean).join(', ')) : ''}</small></p>`).join('')}</div>`).join('')}
     <label class="row"><input type="checkbox" id="fact" ${F.act ? 'checked' : ''}> Scheda attiva: è quella che l'allievo vede</label>
     <div class="row"><button class="pri" data-a="fgok">${F.old ? 'Aggiorna la scheda' : 'Pubblica la scheda'}</button><button data-a="sync">Altro foglio</button><button class="txt" data-a="go" data-v="atleta">Annulla</button></div></div>`;
   }
@@ -325,11 +341,11 @@ function editor() {
   return top_(p.title || 'Nuova scheda', esc(S.athletes.find(a => a.id === p.athlete_id).name)) + `<main class="wrap wide"><datalist id="lib">${S.lib.map(e => `<option value="${esc(e.name)}">`).join('')}</datalist>
   <div class="stackv"><div class="row" style="align-items:end"><label class="grow">Titolo del blocco${F('title', p.title)}</label><label class="grow">Tipo di allenamento${F('type', p.type)}</label><label style="width:110px">Settimane<input id="nweeks" type="number" min="1" max="16" value="${p.weeks}"></label></div><label>Note<textarea data-p="notes" rows="3">${esc(p.notes)}</textarea></label></div>
   ${p.data.days.map((d, i) => `<section class="eday" style="margin-top:28px"><div class="row" style="align-items:end"><label class="grow">Giorno${F(`data.days.${i}.name`, d.name)}</label><label class="grow">Focus${F(`data.days.${i}.sub`, d.sub)}</label><button class="txt del" data-a="delday" data-i="${i}">Elimina giorno</button></div>
-    ${d.ex.map((e, j) => { const q = `data.days.${i}.ex.${j}`; return `<details class="eex" data-id="${e.id}" ${S.openEx === e.id ? 'open' : ''}><summary><span class="grow"><b>${esc(short(e.name) || 'Nuovo esercizio')}</b> <small>${esc(e.w[0].sets)}${e.ss ? ' · superserie col successivo' : ''}</small></span></summary><div class="in">
+    ${d.ex.map((e, j) => { const q = `data.days.${i}.ex.${j}`; return `<details class="eex" data-id="${e.id}" ${S.openEx === e.id ? 'open' : ''}><summary><span class="grow"><b>${esc(short(e.name) || 'Nuovo esercizio')}</b> <small>${esc(e.w[0].sets)}${e.ss ? e.jump ? ' · jump set col successivo' : ' · superset col successivo' : ''}</small></span></summary><div class="in">
       <label>Esercizio${F(q + '.name', e.name, 'Cerca nella libreria', 'list="lib"')}</label>
       <label>Nota tecnica<textarea data-p="${q}.note" rows="2">${esc(e.note)}</textarea></label>
       <label>Link al video${F(q + '.video', e.video, 'https://')}</label>
-      <label class="row"><input type="checkbox" data-p="${q}.ss" ${e.ss ? 'checked' : ''}> Superserie con l'esercizio successivo</label>
+      <label>Legame con l'esercizio successivo<select data-lk="${q}">${[['', 'Nessuno'], ['ss', 'Superset: senza pausa'], ['jump', 'Jump set: con recupero in mezzo']].map(([v, t]) => `<option value="${v}" ${(e.ss ? e.jump ? 'jump' : 'ss' : '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <div class="gw"><span></span><small>Serie/Rip.</small><small>RIR</small><small>Rec</small><small>Kg</small><small class="hn">Nota settimana</small>${e.w.map((w, k) => `<b>W${k + 1}</b>${F(`${q}.w.${k}.sets`, w.sets, '4*8/10')}${F(`${q}.w.${k}.rir`, w.rir, 'RIR')}${F(`${q}.w.${k}.rec`, w.rec, '90')}${F(`${q}.w.${k}.kg`, w.kg ?? '', '90')}${F(`${q}.w.${k}.note`, w.note, 'Nota', 'class="n"')}`).join('')}</div>
       <div class="row"><button data-a="fill" data-i="${i}" data-j="${j}">Copia W1 su tutte</button><button data-a="mv" data-i="${i}" data-j="${j}" data-v="-1" ${j ? '' : 'disabled'}>Sposta su</button><button data-a="mv" data-i="${i}" data-j="${j}" data-v="1" ${j < d.ex.length - 1 ? '' : 'disabled'}>Sposta giù</button><button class="txt del" data-a="delex" data-i="${i}" data-j="${j}">Elimina</button></div></div></details>`; }).join('')}
     <div class="row" style="margin:12px 0"><button data-a="addex" data-i="${i}">+ Esercizio</button></div><label>Note del giorno<textarea data-p="data.days.${i}.note" rows="2">${esc(d.note)}</textarea></label></section>`).join('')}
@@ -345,11 +361,11 @@ function importa() {
     ${I.sheets.length ? `    <div class="row" style="align-items:end"><label class="grow">Allievo<select id="impA"><option value="">Nuovo allievo</option>${S.athletes.map(a => `<option value="${a.id}" ${a.id === guess ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label><label class="grow" id="impNL" ${guess ? 'hidden' : ''}>Nome<input id="impN" maxlength="80" value="${esc(S.impN)}"></label></div>
     <label class="row"><input type="checkbox" id="impL" ${S.impL ? 'checked' : ''}> Importa anche i carichi già scritti nel foglio</label>
     <div>${I.sheets.map((s, i) => `<div style="border-top:1px solid var(--line);padding:14px 0"><label class="row"><input type="checkbox" data-sheet="${i}" ${s.on ? 'checked' : ''}><span class="grow"><b>${esc(s.title)}</b>${i === I.sheets.length - 1 ? ' (diventa la scheda attiva se selezionata)' : ''}<br><small>${s.days.length} giorni, ${s.days.reduce((n, d) => n + d.ex.length, 0)} esercizi, ${s.logs.length} registrazioni di carico</small></span></label>
-      <details><summary>Controlla contenuto</summary>${s.days.map(d => `<p style="margin:8px 0"><b>${esc(d.name)}${d.sub ? ' · ' + esc(d.sub) : ''}</b><br>${d.ex.map(e => esc(short(e.name)) + ' <small>' + esc([...new Set(e.w.map(w => w.sets))].join(' → ') || 'senza serie') + (e.ss ? ' + superserie' : '') + '</small>').join('<br>')}</p>`).join('')}</details>
+      <details><summary>Controlla contenuto</summary>${s.days.map(d => `<p style="margin:8px 0"><b>${esc(d.name)}${d.sub ? ' · ' + esc(d.sub) : ''}</b><br>${d.ex.map(e => esc(short(e.name)) + ' <small>' + esc([...new Set(e.w.map(w => w.sets))].join(' → ') || 'senza serie') + (e.ss ? e.jump ? ' + jump set' : ' + superset' : '') + '</small>').join('<br>')}</p>`).join('')}</details>
       ${s.warnings.length ? `<details><summary>${s.warnings.length} ${s.warnings.length === 1 ? 'punto' : 'punti'} da verificare</summary>${s.warnings.map(w => `<p><small>${esc(w)}</small></p>`).join('')}</details>` : ''}</div>`).join('')}</div>
     <div><button class="pri" data-a="doimp">Importa i fogli selezionati</button></div>` : ''}</div>`;
   }
-  return top_('Importa Excel', 'Legge le tue Schede Maschera, comprese progressioni settimanali, superserie e link ai video') + `<main class="wrap wide"><label>File .xlsx<input id="xls" type="file" accept=".xlsx"></label>${S.impErr ? `<p class="err">${esc(S.impErr)}</p>` : ''}${body}</main>`;
+  return top_('Importa Excel', 'Legge le tue Schede Maschera, comprese progressioni settimanali, superset, jump set e link ai video') + `<main class="wrap wide"><label>File .xlsx<input id="xls" type="file" accept=".xlsx"></label>${S.impErr ? `<p class="err">${esc(S.impErr)}</p>` : ''}${body}</main>`;
 }
 
 /* ---------- timer di recupero ---------- */
@@ -364,7 +380,7 @@ function tones(s) {
   if (s > 5) [3, 2, 1].forEach(k => beep(s - k, 660, .1)); [0, .25, .5].forEach((d, i) => beep(s + d, 990, i < 2 ? .15 : .5));
 }
 async function awake(on) { try { if (on && !T.wl) { T.wl = await navigator.wakeLock?.request('screen'); T.wl?.addEventListener('release', () => T.wl = null); if (!T.on) awake(false); } else if (!on && T.wl) { await T.wl.release(); T.wl = null; } } catch {} }
-function startTimer(s) { audio(); T.end = Date.now() + s * 1000; T.on = true; T.over = false; clearInterval(T.id); T.id = setInterval(tickT, 250); tones(s); awake(true); bar(); }
+function startTimer(s, lab = '') { audio(); T.lab = lab; T.end = Date.now() + s * 1000; T.on = true; T.over = false; clearInterval(T.id); T.id = setInterval(tickT, 250); tones(s); awake(true); bar(); }
 function stopTimer() { clearInterval(T.id); mute(); T.on = T.over = T.full = false; awake(false); bar(); }
 function tickT() { const s = leftS(), v = $('#tv'); if (v) v.textContent = s ? mmss(s) : 'Vai!'; tb.classList.toggle('ult', s > 0 && s <= 5); if (!s && !T.over) { T.over = true; clearInterval(T.id); try { navigator.vibrate?.([300, 120, 300, 120, 500]); } catch {} bar(); setTimeout(() => { if (T.over) awake(false); }, 30000); } }
 addEventListener('visibilitychange', () => { if (!document.hidden && T.on && !T.over) { awake(true); audio(); tickT(); if (T.on && !T.over) tones(leftS()); } });
@@ -374,13 +390,13 @@ function bar() {
   const cur = d && current(p, d), k = cur ? nextSet(p, cur) : -1, v = cur && vals(p, cur, k);
   if (!T.on) { const s = (cur && secs(wk(cur, S.week).rec)) || 90; tb.innerHTML = `<div class="wrap row"><button class="yel grow" data-t="go" data-s="${s}">Recupero ${mmss(s)}</button>${cur ? '' : '<button class="pri grow" data-t="done">Concludi seduta</button>'}</div>`; return; }
   const clock = `<b id="tv">${T.over ? 'Vai!' : mmss(leftS())}</b>`, pm = '<button data-t="-15">−15″</button><button data-t="15">+15″</button>', snd = `<button data-t="snd" aria-pressed="${T.sound}">Suono ${T.sound ? 'attivo' : 'spento'}</button>`;
-  tb.innerHTML = T.full ? `<div class="wrap fullin"><div class="row sp"><button data-t="full">Riduci</button>${snd}</div><div class="big">${clock}<div class="row">${pm}</div></div>${cur ? `<div class="now"><span>Adesso, serie ${k + 1} di ${count(p, cur)}</span><h2>${esc(short(cur.name))}</h2><span>${[v.kg == null ? '' : fmt(v.kg) + ' kg', v.reps == null ? '' : v.reps + (timed(cur) ? ' secondi' : ' rip')].filter(Boolean).join(' per ')}</span></div>` : ''}<button class="inv" data-t="x">Sono pronto</button></div>`
-    : `<div class="wrap row sp"><button class="clk" data-t="full" aria-label="Apri il recupero a schermo pieno"><span>Recupero, ingrandisci</span>${clock}</button><span class="row">${T.over ? '' : pm}<button class="inv" data-t="x">Pronto</button></span></div>`;
+  tb.innerHTML = T.full ? `<div class="wrap fullin"><div class="row sp"><button data-t="full">Riduci</button>${snd}</div><div class="big">${T.lab ? `<span>${T.lab}</span>` : ''}${clock}<div class="row">${pm}</div></div>${cur ? `<div class="now"><span>Adesso, serie ${k + 1} di ${count(p, cur)}</span><h2>${esc(short(cur.name))}</h2><span>${[v.kg == null ? '' : fmt(v.kg) + ' kg', v.reps == null ? '' : v.reps + (timed(cur) ? ' secondi' : ' rip')].filter(Boolean).join(' per ')}</span></div>` : ''}<button class="inv" data-t="x">Sono pronto</button></div>`
+    : `<div class="wrap row sp"><button class="clk" data-t="full" aria-label="Apri il recupero a schermo pieno"><span>${T.lab || 'Recupero, ingrandisci'}</span>${clock}</button><span class="row">${T.over ? '' : pm}<button class="inv" data-t="x">Pronto</button></span></div>`;
 }
 tb.onclick = e => { const b = e.target.closest('[data-t]'), v = b?.dataset.t; if (!v) return; audio();
   if (v === 'x') stopTimer(); else if (v === 'go') startTimer(+b.dataset.s); else if (v === 'done') Promise.resolve(A.done()).catch(say);
   else if (v === 'full') { T.full = !T.full; bar(); } else if (v === 'snd') { T.sound = !T.sound; Store.ls.set('scheda-suono', T.sound); T.over ? 0 : tones(leftS()); bar(); if (T.sound) toast('Suono attivo'); }
-  else startTimer(Math.max(5, leftS() + +v)); };
+  else startTimer(Math.max(5, leftS() + +v), T.lab); };
 
 /* ---------- azioni ---------- */
 async function latest() { await db.refresh?.(); await loadTrainer(); await openAthlete(S.aid); }
@@ -412,9 +428,13 @@ const A = {
     const p = P(), e = exOf(sec), k = +b.dataset.k, nx = nextSet(p, e), v = vals(p, e, k);
     if (v.done) { S.ed = S.ed?.e === e.id && S.ed.k === k ? null : { e: e.id, k }; return keepY(); }
     if (k !== nx) return toast(`Prima completa la serie ${nx + 1}.`);
-    audio(); edit(e.id, l => { while (l.sets.length <= k) l.sets.push({ kg: null, reps: null, done: false }); l.sets[k] = { kg: v.kg, reps: v.reps, done: true }; });
+    const tc = tecAt(p, e, k), mi = miniAt(p, e, k), qui = `[data-e="${e.id}"] .chip[data-k="${k}"]`;
+    if (tc?.k === 'mini' && mi < tc.parts.length - 1) { S.mini = { key: [p.id, S.week, e.id, k].join('|'), i: mi + 1 }; S.last = e.id; startTimer(tc.s, `Poi mini-serie ${mi + 2}/${tc.parts.length}`); return keepY(qui); }
+    S.mini = null;
+    audio(); edit(e.id, l => { while (l.sets.length <= k) l.sets.push({ kg: null, reps: null, done: false }); l.sets[k] = { kg: v.kg, reps: v.reps, done: true };
+      if (tc?.k === 'drop') { const pr = prior(e, p, S.week), da = l.sets.slice(0, k).findLast(s => s.drop?.length)?.drop || pr?.sets.findLast(s => s.drop?.length)?.drop; if (da) l.sets[k].drop = da.slice(0, tc.n).map(x => ({ ...x })); } });
     S.ed = { e: e.id, k }; S.last = e.id; $('#toast').classList.remove('on'); const s = secs(wk(e, S.week).rec); const d = p.data.days[S.day], fine = !ses(p, S.week, d) && d.ex.every(x => nextSet(p, x) < 0); // era l'ultima serie della scheda?
-    if (!fine && !e.ss && s) startTimer(s); else if (T.on) stopTimer();
+    if (!fine && (!e.ss || e.jump) && s) startTimer(s); else if (T.on) stopTimer();
     keepY(`[data-e="${e.id}"] .chip[data-k="${k}"]`);
     if (!fine && !ses(p, S.week, d) && e.id === d.ex.at(-1).id && nextSet(p, e) < 0) return A.done(); // arrivato in fondo con qualcosa in sospeso
     if (fine) return ask('Scheda terminata! Tutte le serie sono segnate: chiudi per salvare la seduta.', 'Chiudi e salva', false, 'Non ancora').then(si => { if (si) return A.done(); });
@@ -469,7 +489,7 @@ const A = {
   async save(b) {
     const p = S.draft; if (!p.title.trim()) return toast('Dai un titolo al blocco.');
     if (p.data.days.some(d => d.ex.some(e => !e.name.trim()))) return toast('C\'è un esercizio senza nome.');
-    p.data.days.forEach(d => { const l = d.ex.at(-1); if (l?.ss) l.ss = false; });
+    p.data.days.forEach(d => { const l = d.ex.at(-1); if (l?.ss) { l.ss = false; delete l.jump; } });
     b.disabled = true; try { await db.saveProgram(p); } finally { b.disabled = false; } S.dirty = false; S.draft = null; await openAthlete(p.athlete_id); await go('atleta'); toast('Scheda salvata');
   },
   async delprog() { if (!await ask('Eliminare la scheda e gli allenamenti registrati su di essa? Non si può annullare.', 'Elimina', true)) return; await db.deleteProgram(S.draft.id); S.dirty = false; S.draft = null; await openAthlete(S.aid); await go('atleta'); },
@@ -500,6 +520,9 @@ function redraw() { dirty(); const y = scrollY; render(); scrollTo(0, y); }
 app.addEventListener('click', async e => { const b = e.target.closest('[data-a]'); if (!b || b.disabled || lockA) return; const slow = SLOW.has(b.dataset.a); lockA = slow; try { const p = A[b.dataset.a](b, b.closest('[data-e]')); await (slow ? busy(p) : p); } catch (x) { say(x); } finally { if (slow) lockA = false; } });
 app.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset?.f) e.target.blur(); });
 app.addEventListener('toggle', e => { if (e.target.matches?.('.eex') && e.target.open) S.openEx = e.target.dataset.id; }, true);
+app.addEventListener('change', e => { const q = e.target.dataset.lk; if (!q) return; const o = q.split('.').reduce((o, x) => o[x], S.draft), v = e.target.value; o.ss = !!v; if (v === 'jump') o.jump = true; else delete o.jump; dirty(); });
+app.addEventListener('change', e => { const { dr, g, k } = e.target.dataset; if (dr === undefined) return; const v = toNum(e.target.value); if (v === null && e.target.value.trim()) toast('Scrivi solo un numero.');
+  edit(e.target.closest('[data-e]').dataset.e, l => { const D = l.sets[k].drop ||= []; while (D.length <= dr) D.push({ kg: null, reps: null }); D[dr][g] = v; }); });
 app.addEventListener('input', e => { const p = e.target.dataset.p; if (!p) return; const k = p.split('.'), last = k.pop(), o = k.reduce((o, x) => o[x], S.draft); o[last] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; dirty(); });
 app.addEventListener('change', async e => {
   const t = e.target; try {

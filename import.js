@@ -103,12 +103,16 @@ function parseSheet(ws, title, videos) {
       const h = get(r, c).toLowerCase();
       if (h.startsWith('serie')) { cS = c; head = true; } else if (h === 'rir') cR = c; else if (h === 'rec') cT = c;
     }
+    if (head && cT === 3 && cR === 3) cT = 4; // intestazione "Rec" dimenticata: sta dopo il RIR
     const own = head; // intestazione sulla riga dell'esercizio; nei fogli vecchi e' solo sopra il primo
     if (!head && map) { cS = map; cT = map + 1; head = true; }
-    let note = ''; for (let c = cT + 1; c < 12 && !note; c++) { note = String(cell(r, c)?.v ?? '').trim(); if (/^kg$/i.test(note) || num(note) !== null) note = ''; }
+    let note = ''; for (let c = cT + 1; c < 12 && !note; c++) { note = String(cell(r, c)?.v ?? '').trim(); if (/^(kg|legame)$/i.test(note) || num(note) !== null) note = ''; }
     const src = own ? r + 1 : r, hasDefault = !own || off === 2;
     let sets = hasDefault ? get(src, cS, short) : '', rir = hasDefault && cR > 0 ? get(src, cR, short + ' (RIR)') : '', rec = hasDefault ? get(src, cT) : '';
     if (/^@/.test(sets)) { note = [sets, note].filter(Boolean).join(' · '); sets = ''; }
+    // colonna "Legame": superset o jump set con l'esercizio successivo. Se c'e', vale piu' di "SS" scritto nel recupero
+    let link = ''; for (let c = cT + 1; c < 13; c++) if (/^legame$/i.test(get(r, c))) { link = get(r + 1, c); break; }
+    const jump = /jump/i.test(link), sup = !jump && /super|^ss\b/i.test(link);
     const id = uid(), w = [], baseRec = rec;
     let n = 0; const first = r + off;
     while (n < 6 && first + n < rows && !(n && exAt(first + n))) n++;
@@ -124,7 +128,7 @@ function parseSheet(ws, title, videos) {
           const b = get(q, 1, '', true); if (b && !/guarda esecuzione|link mancante|\.(gif|mp4)$/i.test(b) && cS !== 1) wn = b;
           const t = get(q, cT, '', true);
           // carichi scritti nella colonna del recupero (nessun recupero e' sotto i 30 secondi, ma 2 e 3 accanto a un recupero in minuti sono minuti)
-          if (t) { const v = num(t); const min = x => x !== null && x > 0 && x <= 5; if ((v !== null && v > 0 && v < 30 && baseRec && !(min(v) && min(num(baseRec)))) || /^\d+([.,]\d+)?\s*\+/.test(t)) raw = t; else rec = t; }
+          if (t) { const v = num(t); const min = x => x !== null && x > 0 && x <= 5; if ((v !== null && v > 0 && v < 30 && baseRec && !(min(v) && min(num(baseRec)))) || /^\d+([.,]\d+)?\s*[+*x×]\s*\d/i.test(t)) raw = t; else rec = t; }
         }
         for (let c = head ? cT + 1 : 2; c < 12; c++) {
           let t = get(q, c); if (!t || /^kg$/i.test(t)) continue;
@@ -146,7 +150,7 @@ function parseSheet(ws, title, videos) {
       if (kg.length || raw) logs.push({ week: i + 1, day_id: day.id, ex_id: id, ex_name: short, sets: kg.map(k => ({ kg: k, reps: null, done: true })), note: num(raw) === null ? raw : '' });
     }
     if (w.some(x => !x.sets)) warnings.push(`${short}: serie/ripetizioni mancanti`);
-    return { id, name, video: videoOf(videos, name), note, ss: /^(ss|0)$/i.test(baseRec || rec) || (!baseRec && !w[0].rec && /^(ss|0)$/i.test(get(first, cT))), w };
+    return { id, name, video: videoOf(videos, name), note, ...(jump && { jump }), ss: jump || sup || /^(ss|0)$/i.test(baseRec || rec) || (!baseRec && !w[0].rec && /^(ss|0)$/i.test(get(first, cT))), w };
   }
 
   p.days = p.days.filter(d => d.ex.length);
@@ -154,7 +158,8 @@ function parseSheet(ws, title, videos) {
   if (!logs.length && p.days.every(d => d.ex.every(e => e.w.every(x => !x.sets)))) return null; // modello vuoto, non una scheda
   if (extra.length) p.notes = [p.notes, ...extra].filter(Boolean).join('\n');
   // un SS sull'ultimo esercizio del giorno non ha un compagno
-  for (const d of p.days) { const l = d.ex[d.ex.length - 1]; if (l.ss) { l.ss = false; warnings.push(`${short0(l.name)}: superserie senza esercizio successivo in ${d.name}`); } }
+  for (const d of p.days) d.ex.forEach((e, i) => { const n = d.ex[i + 1]; if (e.jump && n && !(e.w.some(x => x.rec) && n.w.some(x => x.rec))) warnings.push(`${short0(e.name)} e ${short0(n.name)}: nel jump set manca un recupero`); });
+  for (const d of p.days) { const l = d.ex[d.ex.length - 1]; if (l.ss) { l.ss = false; delete l.jump; warnings.push(`${short0(l.name)}: superset o jump set senza esercizio successivo in ${d.name}`); } }
   return { ...p, athlete, logs, warnings };
 }
 // Griglia letta da Google Sheets: stessa interpretazione degli Excel
@@ -173,7 +178,7 @@ function parseGrid(g, lib) {
 // Aggiorna una scheda esistente conservando gli identificativi, quindi anche i carichi registrati
 function mergeIds(old, s) {
   const free = new Map(old.data.days.flatMap(d => d.ex.map(e => [e.id, { e, d }]))), days = new Set(), nm = e => norm(short0(e.name)), diff = { added: [], removed: [], changed: [] };
-  const val = e => JSON.stringify([e.w, e.ss, e.note]);
+  const val = e => JSON.stringify([e.w, e.ss, e.note, !!e.jump]);
   s.days.forEach((d, i) => { const o = old.data.days.find(x => !days.has(x.id) && norm(x.name) === norm(d.name)) || (old.data.days[i] && !days.has(old.data.days[i].id) && old.data.days[i]); if (o) { d.id = o.id; days.add(o.id); } });
   const take = (e, f) => { for (const [id, x] of free) if (nm(x.e) === nm(e) && f(x)) { free.delete(id); e.id = id; e._k = 1; if (val(x.e) !== val(e)) diff.changed.push(short0(e.name)); return; } };
   s.days.forEach(d => d.ex.forEach(e => take(e, x => x.d.id === d.id))); s.days.forEach(d => d.ex.forEach(e => { if (!e._k) take(e, () => true); }));
