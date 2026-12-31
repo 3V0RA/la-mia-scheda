@@ -128,7 +128,7 @@ function parseSheet(ws, title, videos) {
           const b = get(q, 1, '', true); if (b && !/guarda esecuzione|link mancante|\.(gif|mp4)$/i.test(b) && cS !== 1) wn = b;
           const t = get(q, cT, '', true);
           // carichi scritti nella colonna del recupero (nessun recupero e' sotto i 30 secondi, ma 2 e 3 accanto a un recupero in minuti sono minuti)
-          if (t) { const v = num(t); const min = x => x !== null && x > 0 && x <= 5; if ((v !== null && v > 0 && v < 30 && baseRec && !(min(v) && min(num(baseRec)))) || /^\d+([.,]\d+)?\s*[+*x×]\s*\d/i.test(t)) raw = t; else rec = t; }
+          if (t) { const v = num(t); const min = x => x !== null && x > 0 && x <= 5; if ((v !== null && v > 0 && v < 30 && baseRec && !(min(v) && min(num(baseRec)))) || /^\d+([.,]\d+)?\s*[+*x×]\s*\d/i.test(t)) raw = t; else if (/^[a-zà-ù]{4,}/i.test(t) && !/^(super|second|minut)/i.test(t)) wn = [wn, t].filter(Boolean).join(' · '); else rec = t; } // parole nella colonna del recupero: sono un'indicazione della settimana
         }
         for (let c = head ? cT + 1 : 2; c < 12; c++) {
           let t = get(q, c); if (!t || /^kg$/i.test(t)) continue;
