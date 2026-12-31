@@ -192,6 +192,7 @@ function Drive(cfg) {
     async clip(v) { return call('clip', { v }); },
     async collega(id, sheet) { const r = await call('collega', { id, sheet }); M.athletes.find(a => a.id === id).sheet = r.sheet; keep(); return r; },
     async foglio(id, gid) { return call('foglio', gid === undefined ? { id } : { id, gid }); },
+    async riporta(id) { return call('riporta', { program_id: id }); },
     async saveProgram(p) { await call('saveProgram', { program: p }); saved(p); keep(); },
     async deleteProgram(id) { await call('deleteProgram', { id }); M.programs = M.programs.filter(p => p.id !== id); M.sessions = M.sessions.filter(s => s.program_id !== id); keep(); },
     async importa(programs, logs, lib) { const have = new Map((await this.library()).map(e => [e.name, e.video])); await call('importa', { programs, logs, lib: lib.filter(e => have.get(e.name) !== e.video) }); programs.forEach(saved); this._lib = null; keep(); },
