@@ -20,6 +20,8 @@ const ask = (msg, ok = 'Conferma', bad = false, no = 'Annulla') => new Promise(r
   if (bad) d.querySelector('.pri').style.cssText = 'background:var(--bad);border-color:var(--bad);color:var(--bg)';
   d.onclose = () => res(d.returnValue === '1'); d.returnValue = ''; d.showModal();
 });
+// scelta fra due strade; chiudere la finestra non sceglie nessuna delle due
+const choose = (html, a, b) => new Promise(res => { const d = $('#dlg'); d.innerHTML = `<form method="dialog" class="stackv">${html}<div class="row"><button class="pri" value="1">${esc(a)}</button><button value="2">${esc(b)}</button></div></form>`; d.onclose = () => res(d.returnValue); d.returnValue = ''; d.showModal(); });
 async function copy(t) { try { await navigator.clipboard.writeText(t); toast('Copiato'); } catch { toast('Copia non riuscita: seleziona il testo a mano.'); } }
 
 /* ---------- lettura delle prescrizioni ---------- */
@@ -131,12 +133,15 @@ function scheda() {
     <main class="wrap">${p.notes ? `<details><summary>Note del trainer</summary><p class="note">${esc(p.notes)}</p></details>` : ''}
     ${done ? `<div class="box row sp" style="margin-bottom:12px"><b>Seduta conclusa${done.done_at ? ' il ' + date(done.done_at) : ''}</b><button data-a="undone">Riapri</button></div>` : ''}
     ${blocks(d).map(b => blockHtml(p, d, b, done ? null : cur)).join('')}
-    ${d.note ? `<p class="box note" style="margin-top:20px">${esc(d.note)}</p>` : ''}${!done && cur ? '<div class="row" style="justify-content:center;margin-top:20px"><button class="txt" data-a="done">Concludi la seduta prima della fine</button></div>' : ''}</main>`;
+    ${d.note ? `<p class="box note" style="margin-top:20px">${esc(d.note)}</p>` : ''}${!done && cur ? (d.ex.some(e => getLog(p, e, S.week)?.sets.some(x => x.done)) ? `<section class="box manca"><h2>Manca ancora</h2>${missing(p, d).map(x => `<button data-a="goex" data-v="${x.id}"><b>${esc(x.name)}</b><span>${missTxt(x)}</span></button>`).join('')}</section>` : '') + '<div class="row" style="justify-content:center;margin-top:12px"><button class="txt" data-a="done">Concludi la seduta prima della fine</button></div>' : ''}</main>`;
 }
 /* ---- serie: ordine obbligato, carico e ripetizioni modificabili una per una ---- */
 const planKey = (p, e) => [p.id, S.week, e.id].join('|');
 const count = (p, e) => Math.max(plan(wk(e, S.week).sets).n, getLog(p, e, S.week)?.sets.length || 0);
 const nextSet = (p, e) => { const l = getLog(p, e, S.week), n = count(p, e); for (let k = 0; k < n; k++) if (!l?.sets[k]?.done) return k; return -1; };
+// cosa manca alla scheda di oggi
+const missing = (p, d) => d.ex.map(e => { const n = count(p, e), l = getLog(p, e, S.week), f = Array.from({ length: n }, (_, k) => l?.sets[k]?.done).filter(Boolean).length; return { id: e.id, name: short(e.name), left: n - f, none: !f }; }).filter(x => x.left > 0);
+const missTxt = x => x.none ? 'da fare' : x.left === 1 ? 'manca 1 serie' : `mancano ${x.left} serie`;
 const timed = e => /sec|"|″/i.test(plan(wk(e, S.week).sets).reps[0] || '');
 // valori di una serie: quelli registrati, oppure la proposta (serie precedente, poi ultima volta)
 function vals(p, e, k) {
@@ -411,6 +416,7 @@ const A = {
     S.ed = { e: e.id, k }; S.last = e.id; $('#toast').classList.remove('on'); const s = secs(wk(e, S.week).rec); const d = p.data.days[S.day], fine = !ses(p, S.week, d) && d.ex.every(x => nextSet(p, x) < 0); // era l'ultima serie della scheda?
     if (!fine && !e.ss && s) startTimer(s); else if (T.on) stopTimer();
     keepY(`[data-e="${e.id}"] .chip[data-k="${k}"]`);
+    if (!fine && !ses(p, S.week, d) && e.id === d.ex.at(-1).id && nextSet(p, e) < 0) return A.done(); // arrivato in fondo con qualcosa in sospeso
     if (fine) return ask('Scheda terminata! Tutte le serie sono segnate: chiudi per salvare la seduta.', 'Chiudi e salva', false, 'Non ancora').then(si => { if (si) return A.done(); });
   },
   undo(b, sec) { const p = P(), e = exOf(sec), k = +b.dataset.k, v = vals(p, e, k); edit(e.id, l => { l.sets[k] = { kg: null, reps: null, done: false }; }); setVal(p, e, k, 'kg', v.kg); setVal(p, e, k, 'reps', v.reps); S.ed = null; stopTimer(); keepY(); },
@@ -422,7 +428,12 @@ const A = {
     edit(e.id, l => { l.sets.length = k; }); const m = S.plan.get(planKey(p, e)); if (m) delete m[k]; if (S.ed?.e === e.id && S.ed.k >= k) S.ed = null; keepY(); toast(`Serie ${k + 1} tolta`); },
   fb(b, sec) { const v = b.dataset.v, k = b.dataset.k, id = sec.dataset.e; S.pain = k === 'si' ? id : k === 'rir' ? S.pain : null;
     if (k !== 'si') edit(id, l => { const f = fbOf(l.note); if (k === 'rir') f.rir = f.rir === v ? '' : v; else if (k === 'no') f.pain = f.pain === 0 ? null : 0; else f.pain = +v; l.note = fbTxt(f); }); keepY(); },
-  async done() { const p = P(), d = p.data.days[S.day], open = d.ex.some(e => !getLog(p, e, S.week)?.sets.some(s => s.done)); if (open && !await ask('Alcuni esercizi non hanno serie segnate. Concludere comunque la seduta?', 'Concludi')) return;
+  goex(b) { const x = document.querySelector(`[data-e="${b.dataset.v}"]`); x?.scrollIntoView({ block: 'center' }); (x?.querySelector('.chip.next') || x)?.focus({ preventScroll: true }); },
+  async done() { const p = P(), d = p.data.days[S.day], M = missing(p, d);
+    if (M.length) {
+      const c = await choose(`<p><b>Non hai finito: ti sei dimenticato qualcosa?</b></p><ul class="mlist">${M.map(x => `<li>${esc(x.name)}, ${missTxt(x)}</li>`).join('')}</ul><p>Completa quello che manca. Se oggi non lo fai, concludi in anticipo: il resto è già salvato.</p>`, 'Completa', 'Concludi in anticipo');
+      if (c !== '2') { if (c === '1') this.goex({ dataset: { v: M[0].id } }); return; }
+    }
     const s = { program_id: p.id, athlete_id: p.athlete_id, week: S.week, day_id: d.id, done_at: new Date().toISOString() }; S.sessions.set(sesKey(s), s); Promise.resolve(db.putSession(s)).catch(say); S.ed = null; stopTimer(); render(); scrollTo(0, 0); toast('Seduta salvata'); },
   undone() { const p = P(), s = ses(p, S.week, p.data.days[S.day]); S.sessions.delete(sesKey(s)); Promise.resolve(db.delSession(s)).catch(say); const y = scrollY; render(); scrollTo(0, y); },
   async open(b) { await openAthlete(b.dataset.v); S.relink = false; await go('atleta'); },
