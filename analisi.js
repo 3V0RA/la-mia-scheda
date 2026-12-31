@@ -4,6 +4,7 @@
 const GRUPPI = ['Petto', 'Dorso', 'Spalle', 'Bicipiti', 'Tricipiti', 'Quadricipiti', 'Femorali', 'Glutei', 'Polpacci', 'Adduttori', 'Trapezio', 'Core'];
 const PRINCIPALI = new Set(GRUPPI.slice(0, 9)); // sugli altri il manuale non ragiona per soglie: solo il numero di serie
 const INDIRETTI = { Spalle: ['Petto'], Bicipiti: ['Dorso'], Tricipiti: ['Petto', 'Spalle'] };
+const SPINTA = /panca|press|spinte|\bdip\b|piegamenti|push[ -]?up|lento|distensioni/, NOSPINTA = /croci|alzate|pullover|leg press|remator|pallof/, TIRATA = /\blat\b|remator|\brow\b|trazion|pulley|pull-?up|pulldown|muscle up/, NOTIRATA = /braccia tese|con corda/; // il lavoro indiretto arriva solo da spinte e tirate
 const FUORI = /^(stretching|posizione|rotazion|circonduz|gatto|tocco punte|torsion|torso twist|heel slide|inclinazione pelvica|hip hinge|wall slide|retrazione|protrazione|oscillazione|pike to|lancio|passaggio|ginocchia al petto|alzate gambe|dip scapolari|trazioni scapolari|jefferson curl)|\bjump|salt[oi]\b|burpee|skip|hops|jack\b|wall ball|snatch|clean|thruster|turkish|mobility/;
 function gambe(n) {
   if (/calf|polpacc/.test(n)) return ['Polpacci'];
@@ -37,7 +38,7 @@ const zona = (g, n) => !PRINCIPALI.has(g) ? null : n < 8 ? { k: 'sotto', t: 'sot
 function volume(voci) {
   const o = {}, fuori = [];
   for (const v of voci) { const M = muscoli(v.nome); if (!M.length) fuori.push(v); for (const g of M) { const x = o[g] ||= { g, serie: 0, fatte: 0, ex: [] }; x.serie += v.serie; x.fatte += v.fatte; x.ex.push(v); } }
-  const righe = GRUPPI.filter(g => o[g]).map(g => ({ ...o[g], zona: zona(g, o[g].serie), indirette: (INDIRETTI[g] || []).map(k => o[k] && [k, o[k].serie]).filter(Boolean) }));
+  const righe = GRUPPI.filter(g => o[g]).map(g => ({ ...o[g], zona: zona(g, o[g].serie), indirette: (INDIRETTI[g] || []).map(k => [k, (o[k]?.ex || []).filter(v => { const n = v.nome.toLowerCase(); return g === 'Bicipiti' ? TIRATA.test(n) && !(NOTIRATA.test(n) && /pull/.test(n) && !/pulley/.test(n)) : SPINTA.test(n) && !NOSPINTA.test(n); }).reduce((t, v) => t + v.serie, 0)]).filter(x => x[1]) }));
   return { righe, assenti: [...PRINCIPALI].filter(g => !o[g]), fuori };
 }
 // Andamento di un esercizio nel blocco. sed: [{ week, sets: [{ kg, reps }], goal: [kg] }] in ordine.
