@@ -15,8 +15,8 @@ const P = () => S.programs.find(p => p.id === S.pid);
 /* ---------- messaggi ---------- */
 let tt; const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 3800); };
 const say = e => { console.error(e); const m = e?.message || String(e); toast(m); };
-const ask = (msg, ok = 'Conferma', bad = false) => new Promise(res => {
-  const d = $('#dlg'); d.innerHTML = `<form method="dialog" class="stackv"><p>${esc(msg)}</p><div class="row"><button class="pri" value="1">${esc(ok)}</button><button value="">Annulla</button></div></form>`;
+const ask = (msg, ok = 'Conferma', bad = false, no = 'Annulla') => new Promise(res => {
+  const d = $('#dlg'); d.innerHTML = `<form method="dialog" class="stackv"><p>${esc(msg)}</p><div class="row"><button class="pri" value="1">${esc(ok)}</button><button value="">${esc(no)}</button></div></form>`;
   if (bad) d.querySelector('.pri').style.cssText = 'background:var(--bad);border-color:var(--bad);color:var(--bg)';
   d.onclose = () => res(d.returnValue === '1'); d.returnValue = ''; d.showModal();
 });
@@ -408,8 +408,10 @@ const A = {
     if (v.done) { S.ed = S.ed?.e === e.id && S.ed.k === k ? null : { e: e.id, k }; return keepY(); }
     if (k !== nx) return toast(`Prima completa la serie ${nx + 1}.`);
     audio(); edit(e.id, l => { while (l.sets.length <= k) l.sets.push({ kg: null, reps: null, done: false }); l.sets[k] = { kg: v.kg, reps: v.reps, done: true }; });
-    S.ed = { e: e.id, k }; S.last = e.id; $('#toast').classList.remove('on'); const s = secs(wk(e, S.week).rec); if (!e.ss && s) startTimer(s); else if (T.on) stopTimer();
+    S.ed = { e: e.id, k }; S.last = e.id; $('#toast').classList.remove('on'); const s = secs(wk(e, S.week).rec); const d = p.data.days[S.day], fine = !ses(p, S.week, d) && d.ex.every(x => nextSet(p, x) < 0); // era l'ultima serie della scheda?
+    if (!fine && !e.ss && s) startTimer(s); else if (T.on) stopTimer();
     keepY(`[data-e="${e.id}"] .chip[data-k="${k}"]`);
+    if (fine) return ask('Scheda terminata! Tutte le serie sono segnate: chiudi per salvare la seduta.', 'Chiudi e salva', false, 'Non ancora').then(si => { if (si) return A.done(); });
   },
   undo(b, sec) { const p = P(), e = exOf(sec), k = +b.dataset.k, v = vals(p, e, k); edit(e.id, l => { l.sets[k] = { kg: null, reps: null, done: false }; }); setVal(p, e, k, 'kg', v.kg); setVal(p, e, k, 'reps', v.reps); S.ed = null; stopTimer(); keepY(); },
   st(b, sec) { const p = P(), e = exOf(sec), k = +b.dataset.k, f = b.dataset.f, v = vals(p, e, k)[f] ?? 0, u = f === 'reps' ? (timed(e) ? 5 : 1) : v > 15 || (v === 15 && +b.dataset.d > 0) ? 2.5 : 1;
@@ -421,7 +423,7 @@ const A = {
   fb(b, sec) { const v = b.dataset.v, k = b.dataset.k, id = sec.dataset.e; S.pain = k === 'si' ? id : k === 'rir' ? S.pain : null;
     if (k !== 'si') edit(id, l => { const f = fbOf(l.note); if (k === 'rir') f.rir = f.rir === v ? '' : v; else if (k === 'no') f.pain = f.pain === 0 ? null : 0; else f.pain = +v; l.note = fbTxt(f); }); keepY(); },
   async done() { const p = P(), d = p.data.days[S.day], open = d.ex.some(e => !getLog(p, e, S.week)?.sets.some(s => s.done)); if (open && !await ask('Alcuni esercizi non hanno serie segnate. Concludere comunque la seduta?', 'Concludi')) return;
-    const s = { program_id: p.id, athlete_id: p.athlete_id, week: S.week, day_id: d.id, done_at: new Date().toISOString() }; S.sessions.set(sesKey(s), s); Promise.resolve(db.putSession(s)).catch(say); S.ed = null; stopTimer(); render(); scrollTo(0, 0); toast('Seduta conclusa'); },
+    const s = { program_id: p.id, athlete_id: p.athlete_id, week: S.week, day_id: d.id, done_at: new Date().toISOString() }; S.sessions.set(sesKey(s), s); Promise.resolve(db.putSession(s)).catch(say); S.ed = null; stopTimer(); render(); scrollTo(0, 0); toast('Seduta salvata'); },
   undone() { const p = P(), s = ses(p, S.week, p.data.days[S.day]); S.sessions.delete(sesKey(s)); Promise.resolve(db.delSession(s)).catch(say); const y = scrollY; render(); scrollTo(0, y); },
   async open(b) { await openAthlete(b.dataset.v); S.relink = false; await go('atleta'); },
   async restart() { await db.restart(); S.aid = null; await loadTrainer(); render(); toast('Demo ripristinata'); },
