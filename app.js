@@ -2,7 +2,7 @@
 const $ = (q, el = document) => el.querySelector(q), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const { uid, short } = SchedaImport, { logKey, sesKey } = Store;
-const db = Store.create(window.CONFIG || {}), NAME = window.CONFIG?.nome || 'La mia scheda';
+const db = Store.create(window.CONFIG || {}), NAME = window.CONFIG?.nome || 'AS Performance';
 const S = { role: null, view: 'scheda', athletes: [], aid: null, programs: [], logs: new Map(), sessions: new Map(), pid: null, week: 1, day: 0, hist: '', lib: [], draft: null, dirty: false, imp: null, plan: new Map(), ed: null, det: null, last: null, pick: false };
 const COL = { 'SQUAT': '#2f7fd6', 'GAMBE': '#1b4fd0', 'AFFONDI': '#5cb8e6', 'CHEST': '#d92b2b', 'PUSH UP': '#d92b2b', 'DORSO': '#8a5a34', 'STACCHI': '#3a6ea8', 'SPALLE': '#f2c200', 'BICIPITI': '#8d3fc0', 'TRICIPITI': '#b06fe0', 'ABS': '#2e9e4f', 'PLANK': '#8fb3b8', 'SHRUGS': '#ef7d1a', 'FULL BODY': '#c9cede' };
 const group = n => { const m = SchedaImport.clean(n).replace(SchedaImport.EMOJI, ''), k = Object.keys(COL).find(k => m.startsWith(k + ' ')); return k && short(n) !== m ? k : ''; };
@@ -115,7 +115,7 @@ const nav = () => { const who = S.role === 'athlete' && S.athletes.find(a => a.i
 const top_ = (title, sub, extra = '') => `<header class="${S.role === 'trainer' ? 'top' : 'lite'}"><div class="wrap ${S.role === 'trainer' ? 'wide' : ''}">${nav()}<h1 style="margin-top:12px">${esc(title)}</h1><p style="padding-bottom:${extra ? 0 : 20}px">${sub}</p>${extra}</div></header>`;
 
 function login() {
-  const testa = p => `<header class="top" style="padding:48px 0"><div class="wrap"><h1>${esc(NAME)}</h1><p>${p}</p></div></header>`;
+  const testa = p => `<header class="top" style="padding:48px 0"><div class="wrap"><img class="logo" src="as.png" alt=""><h1>${esc(NAME)}</h1><p>${p}</p></div></header>`;
   if (S.tl) return testa('Accesso trainer') + `<main class="wrap"><form id="flogin" class="stackv">
   <label>Nome utente<input id="luser" name="username" required autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="60"></label>
   <label>Password<input id="lpass" name="password" type="password" required autocomplete="current-password" maxlength="200"></label>
@@ -128,7 +128,7 @@ function login() {
   ${db.demo ? '' : '<div style="margin-top:32px;border-top:1px solid var(--line);padding-top:16px"><button data-a="tl">Accesso trainer</button></div>'}</main>`;
 }
 
-const TEMI = [['petrolio', 'Petrolio', '#00606f', '#ffb52e'], ['nero', 'Nero magenta', '#0a0a0e', '#ff2bd1'], ['nero-arancio', 'Nero arancio', '#0a0a0e', '#ff7a00'], ['nero-lime', 'Nero lime', '#0a0a0e', '#b8ff1f']];
+const TEMI = [['nero-as', 'AS', '#0e1420', '#21bdf0'], ['petrolio', 'Petrolio', '#00606f', '#ffb52e'], ['nero', 'Nero magenta', '#0a0a0e', '#ff2bd1'], ['nero-arancio', 'Nero arancio', '#0a0a0e', '#ff7a00'], ['nero-lime', 'Nero lime', '#0a0a0e', '#b8ff1f']];
 const tema = () => document.documentElement.dataset.theme;
 const themeBtn = () => `<div class="stackv" style="gap:8px"><b>Colori</b><div class="cols">${TEMI.map(([k, n, a, b]) => `<button data-a="theme" data-k="${k}" aria-pressed="${tema() === k}"><i style="--c1:${a};--c2:${b}"></i>${n}</button>`).join('')}</div></div>`;
 const setTheme = k => { const t = TEMI.find(x => x[0] === k) || TEMI[0]; document.documentElement.dataset.theme = t[0]; $('meta[name=theme-color]')?.setAttribute('content', t[2]); };
