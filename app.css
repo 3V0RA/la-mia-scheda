@@ -118,3 +118,10 @@ main .weeks button[aria-pressed=true]{background:var(--field);border-color:var(-
 .leg{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:15px;margin:10px 0 4px}.leg span{display:inline-flex;align-items:center;gap:7px}.leg i{width:18px;height:12px;border-radius:3px}.lf,.vf{background:var(--act)}.lp,.vp{box-shadow:inset 0 0 0 2px var(--act)}.lz{background:var(--soft);outline:1px solid var(--line)}
 .vr{border-bottom:1px solid var(--line);padding:0}.vr summary{padding:12px 0;display:block;font-weight:400;cursor:pointer}.vt{display:flex;justify-content:space-between;gap:12px;align-items:baseline}.vt b{font:700 22px/1.1 "Barlow Condensed"}.vt span{font-weight:600}.vb{display:block;position:relative;height:18px;margin:7px 0 5px;background:linear-gradient(90deg,transparent var(--z1),var(--soft) var(--z1) var(--z2),transparent var(--z2));border-bottom:1px solid var(--line)}.vb.nz{background:none}.vb i{position:absolute;left:0;top:3px;height:12px;border-radius:0 4px 4px 0}.vz.sotto,.vz.mrv{color:var(--bad);font-weight:600}.vr ul{margin:0 0 10px;padding-left:20px}.scroll{overflow-x:auto}
 .nuovi .list{margin-top:6px}.nuovi .list>:last-child{border-bottom:0}.nuovi .list>div{padding:10px 2px}.nuovi .list .row{flex-wrap:nowrap;flex:none}.nuovi .list .grow{min-width:0;overflow-wrap:anywhere}
+/* intro: il disco fa un giro e mezzo mentre arriva, poi compare il nome */
+#intro{position:fixed;inset:0;z-index:99;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;background:#00606f;overflow:hidden;animation:iv .28s 1.75s ease-in forwards}
+#intro svg{width:min(46vw,210px);animation:ir .95s cubic-bezier(.16,.72,.3,1) both}
+#intro b{font:700 46px/1 "Barlow Condensed",sans-serif;color:#fff;animation:in .38s .78s cubic-bezier(.2,.8,.3,1) both}
+@keyframes ir{from{transform:translateX(-85vw) rotate(-500deg)}82%{transform:translateX(0) rotate(7deg)}to{transform:none}}
+@keyframes in{from{opacity:0;transform:translateY(18px)}}
+@keyframes iv{to{opacity:0;visibility:hidden}}
